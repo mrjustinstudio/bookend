@@ -127,7 +127,10 @@ jobs:
         working-directory: backend
         run: |
           pip freeze --exclude-editable > "$RUNNER_TEMP/server-packages.txt"
-          pipx run pip-audit -r "$RUNNER_TEMP/server-packages.txt" --no-deps --disable-pip
+          # GHSA-rr9w-vmjp-9cg9 (Pillow ImageMath divide by -1, no fixed release yet):
+          # Bookend only uses Image and ImageOps, never ImageMath. Drop this once Pillow ships a fix.
+          pipx run pip-audit -r "$RUNNER_TEMP/server-packages.txt" --no-deps --disable-pip \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   frontend:
     name: Frontend (eslint + vitest + build)
