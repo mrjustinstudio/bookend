@@ -17,7 +17,7 @@ dependencies = [
     "httpx>=0.29",
     # Audiobookshelf's live connection (automatic matching). uvicorn[standard]
     # installs it too; listed because Bookend uses it directly.
-    "websockets>=14",
+    "websockets>=17.4",
     # Pictures people upload for covers: checked, turned upright, stripped of
     # their metadata (such as where a photo was taken) and resized.
     "pillow>=13.0",
