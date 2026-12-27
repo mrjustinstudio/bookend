@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Bookend API",
-    "version": "0.1.0",
+    "version": "0.9.0",
     "description": "Bookend's API, for apps that play and read from a Bookend server. Every path\nstarts with `/api`, and requests and answers are JSON unless a route says\notherwise (audio, ebooks, comic pages and pictures come back as files).\n\n## Signing in\n\nPeople sign in with their **Audiobookshelf** user name and password; Bookend\nhas no accounts of its own.\n\n1. Send `POST /api/auth/login` with `username`, `password`, a `device` name\n   (shown to the person under Your devices) and `\"want_token\": true`.\n2. The answer has `token`. Send it on every request as\n   `Authorization: Bearer <token>`.\n3. Keep the token in the device's secure storage. It lasts until the person\n   signs that device out, changes their password, or doesn't use it for the\n   server's idle limit (30 days unless the owner changed it).\n\nBrowsers get the same sign-in as the `bookend_session` cookie instead, so they\nsend no header. Devices without a keyboard can sign in with a code the person\ntypes on another device: see `POST /api/auth/tv/start`.\n\n## Errors\n\nErrors come back as `{\"detail\": \"A sentence to show the person.\"}`.\n\n- `401`: not signed in, or the sign-in has ended. Sign in again.\n- `403`: this person isn't allowed to do that.\n- `429`: too many tries (for example wrong passwords). Wait for the number of\n  seconds in the `Retry-After` header.\n- `502`: Bookend couldn't reach Audiobookshelf or Kavita.\n"
   },
   "servers": [
