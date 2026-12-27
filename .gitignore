@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+venv/
+.env
+!.env.example
+data/
+backend/data/
+backend/bookend/static/
+frontend/node_modules/
+frontend/dist/
+
+
+# Signing keys never go in the repository.
+*.jks
+*.keystore

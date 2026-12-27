@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Guides
+    url: https://wiki.mrjustin.studio/bookend
+    about: Install, connecting Audiobookshelf and Kavita, accounts, matching, away from home and help.
+  - name: Security problem
+    url: https://github.com/mrjustinstudio/bookend/blob/main/SECURITY.md
+    about: Please report these by email, not in an issue.

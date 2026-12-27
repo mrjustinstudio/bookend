@@ -1,0 +1,24 @@
+name: Idea
+description: Something Bookend could do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks! A short, plain description is best. Please check the open issues for the same idea first.
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like to do?
+      description: The thing you're trying to do, not only the button you'd add.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What happens today?
+      description: How you do it now, or what gets in the way.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Other apps that do it well, pictures, and so on.

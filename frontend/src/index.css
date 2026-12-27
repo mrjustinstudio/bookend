@@ -1,0 +1,184 @@
+@import 'tailwindcss';
+
+/* Tailwind 4 reads its setup from here (there's no tailwind.config.js).
+ * The menu's slide-in and the backdrop's fade-in. */
+@theme {
+  --animate-slide-in: slide-in 200ms ease-out;
+  --animate-fade-in: fade-in 200ms ease-out;
+
+  @keyframes slide-in {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+/* Two things Tailwind 4 changed that Bookend keeps as they were: a border
+ * with no colour named is light grey (not the text colour), and buttons
+ * show the pointing hand. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Phones: a quick double tap doesn't zoom the page. Pinch-zoom still
+ * works. `manipulation` allows panning and pinch-zoom but not
+ * double-tap-zoom; set on every element because a scrolling area stops
+ * the page's own value from reaching what's inside it. Anything that
+ * needs its own touch handling (the player's double-tap area) handles
+ * its taps itself. */
+@layer base {
+  * {
+    touch-action: manipulation;
+  }
+
+  /* Long titles and addresses wrap instead of pushing the page sideways. */
+  body {
+    overflow-wrap: break-word;
+  }
+
+  /* Thin scrollbars in the app's colours (Chrome, Edge, Firefox; Safari
+   * uses the -webkit- rules below). */
+  html {
+    scrollbar-color: var(--color-zinc-700) transparent;
+  }
+  * {
+    scrollbar-width: thin;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: var(--color-zinc-700);
+  }
+
+  /* iOS zooms in when a text box under 16px gets focus; keep them at
+   * 16px on phones so tapping into one doesn't jump the page. */
+  @media (max-width: 767px) {
+    input:not([type='checkbox']):not([type='radio']):not([type='range']),
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+}
+
+@layer components {
+  /* Rows of covers on Home: the scrollbar shows only while the pointer is
+   * over the row (phones scroll with a swipe and show none anyway). */
+  .shelf-row {
+    scrollbar-color: transparent transparent;
+  }
+  .shelf-row:hover,
+  .shelf-row:focus-within {
+    scrollbar-color: var(--color-zinc-600) transparent;
+  }
+  .shelf-row::-webkit-scrollbar-thumb {
+    background: transparent;
+  }
+  .shelf-row:hover::-webkit-scrollbar-thumb,
+  .shelf-row:focus-within::-webkit-scrollbar-thumb {
+    background: var(--color-zinc-600);
+  }
+
+  /* Grids of covers use the whole width: as many columns as fit, three
+   * on a phone. */
+  .cover-grid {
+    @apply grid gap-3;
+    grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+  }
+  @media (min-width: 640px) {
+    .cover-grid {
+      grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    }
+  }
+  /* The ebook fills the screen under the top bar; with the player bar
+   * showing it leaves room for that too, so the slider stays in reach. */
+  .reader-height {
+    height: calc(100dvh - 11rem);
+  }
+  body:has(#player-bar) .reader-height {
+    height: calc(100dvh - 15rem);
+  }
+  /* Inside the phone apps there's no header or player bar, and the page
+     reaches the screen's rounded corners and the home bar: keep clear of them. */
+  /* What's above and below the book: 0.75rem + top bar 2.75rem + gaps 1rem + bottom bar
+     about 3.1rem + 0.5rem, so the page fits the screen without scrolling. */
+  .in-app .reader-height {
+    height: calc(100dvh - 8.125rem - env(safe-area-inset-bottom, 0px));
+  }
+  .in-app main {
+    padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+  }
+  /* A reader with its bars hidden: the page fills the screen, kept clear of
+     the notch, the rounded corners and the home bar. */
+  .reader-full {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    overflow: hidden;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+      env(safe-area-inset-left, 0px);
+  }
+  /* The reader's bottom bar sits where the corners curve: a little more room at the sides. */
+  .in-app .reader-bar {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  /* Every control is at least 44 px tall, so it's easy to hit with a thumb. */
+  .field {
+    @apply min-h-11 w-full min-w-0 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-hidden;
+    /* Lists drawn by the browser itself (WebKit's) stay dark too: light words on its white box were unreadable. */
+    color-scheme: dark;
+  }
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center rounded-md bg-sky-500 px-4 py-2 font-medium text-zinc-950 hover:bg-sky-400 disabled:opacity-50;
+  }
+  .btn-quiet {
+    @apply inline-flex min-h-11 items-center justify-center rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800 disabled:opacity-50;
+  }
+  .tab {
+    @apply inline-flex min-h-11 items-center rounded-md px-3 text-sm;
+  }
+  /* A row of buttons of equal widths that fills the line, wrapping to more
+     rows of the same widths when there's no room. */
+  .action-row {
+    @apply grid gap-2;
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  }
+  /* A tickbox's whole line is the target. */
+  .check {
+    @apply flex min-h-11 cursor-pointer items-center gap-3 text-sm;
+  }
+  .card {
+    @apply rounded-lg border border-zinc-800 bg-zinc-900 p-5;
+  }
+}

@@ -1,0 +1,153 @@
+name: Release
+
+# A version tag (v0.9.0) checks that it matches the version and the CHANGELOG, runs every
+# test (the Test workflow), then builds the server image for amd64 and arm64, publishes it as
+# ghcr.io/<owner>/bookend:<version> (and :latest, unless the version has a "-rc"-style
+# suffix), and makes a GitHub release with that version's CHANGELOG notes.
+# Only GitHub's own token is used: no other secrets, nothing hard-coded to one account.
+# The pattern (one build per architecture, then one tag for both) is Arcadarr's.
+on:
+  push:
+    tags:
+      - "v*"
+
+# Never stop a release halfway; a second tag waits its turn.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Tag matches the version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      image: ${{ steps.v.outputs.image }}
+      latest: ${{ steps.v.outputs.latest }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          server=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/pyproject.toml)
+          web=$(node -p "require('./frontend/package.json').version")
+          if [ "$tag" != "$server" ] || [ "$tag" != "$web" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME, but backend/pyproject.toml says $server and frontend/package.json says $web"
+            exit 1
+          fi
+          if ! grep -q "^## \[$tag\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## [$tag]' section"
+            exit 1
+          fi
+          if ! grep -Eq "^## \[$tag\] - [0-9]{4}-[0-9]{2}-[0-9]{2}[[:space:]]*$" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md's '## [$tag]' heading needs the release date: '## [$tag] - YYYY-MM-DD'"
+            exit 1
+          fi
+          # Image names are lowercase; an account name may not be.
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          case "$tag" in *-*) latest=false ;; *) latest=true ;; esac
+          {
+            echo "version=$tag"
+            echo "image=ghcr.io/$owner/bookend"
+            echo "latest=$latest"
+          } >> "$GITHUB_OUTPUT"
+
+  # ---------- Every test, before anything is published ----------
+  test:
+    name: Tests
+    needs: check
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
+  # ---------- One image per architecture ----------
+  docker:
+    name: Image (${{ matrix.arch }})
+    needs: [check, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+          - platform: linux/arm64
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          push: true
+          tags: ${{ needs.check.outputs.image }}:${{ needs.check.outputs.version }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.title=Bookend
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.check.outputs.version }}
+            org.opencontainers.image.licenses=GPL-3.0-or-later
+
+  # ---------- One tag for both ----------
+  manifest:
+    name: Multi-arch image
+    needs: [check, docker]
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    env:
+      IMAGE: ${{ needs.check.outputs.image }}
+      VERSION: ${{ needs.check.outputs.version }}
+      LATEST: ${{ needs.check.outputs.latest }}
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create the multi-arch tag
+        run: |
+          tags=(--tag "$IMAGE:$VERSION")
+          if [ "$LATEST" = true ]; then tags+=(--tag "$IMAGE:latest"); fi
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+
+  # ---------- The GitHub release ----------
+  release:
+    name: GitHub release
+    needs: [check, manifest]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      IMAGE: ${{ needs.check.outputs.image }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: This version's notes from CHANGELOG.md
+        run: |
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on && /^\[[^]]+\]: / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          printf '\n**Docker image:** `%s:%s` (amd64 and arm64)\n' "$IMAGE" "$VERSION" >> notes.md
+          cat notes.md
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: Bookend ${{ needs.check.outputs.version }}
+          body_path: notes.md
+          prerelease: ${{ needs.check.outputs.latest != 'true' }}

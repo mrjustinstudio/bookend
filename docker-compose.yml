@@ -1,0 +1,16 @@
+services:
+  bookend:
+    image: ghcr.io/mrjustinstudio/bookend:latest
+    # To build from this folder instead, comment out the line above and uncomment this one,
+    # then run `docker compose up -d --build`.
+    # build: .
+    container_name: bookend
+    ports:
+      - "7990:7990"
+    # Your server's addresses and time zone: copy .env.example to .env (next to
+    # this file) and fill it in. Git ignores .env.
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

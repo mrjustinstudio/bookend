@@ -1,0 +1,52 @@
+# Dependabot: a weekly pull request per part of Bookend when something it
+# uses has a newer version. Nothing merges by itself. To save GitHub's minutes
+# the checks don't run on pull requests: they run when one is merged to main,
+# or before that with "Run workflow" on its branch. Small updates come together
+# in one pull request; big (major) ones come one at a time so each can be
+# checked on its own.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: deps(server)
+    groups:
+      server:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: deps(web)
+    groups:
+      web:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: deps(checks)
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # The Dockerfile's Node and Python images.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: deps(image)

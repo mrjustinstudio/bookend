@@ -1,0 +1,36 @@
+# --- web UI build (plain JS/CSS output) ---
+# No --platform flag: Synology's Container Manager uses the classic builder,
+# which can't read $BUILDPLATFORM.
+# Node 26 (the current LTS, npm 11): package-lock.json is written by npm 11, and npm 10 reads
+# optional peer packages differently, so `npm ci` needs the same major.
+FROM node:26-alpine AS frontend
+WORKDIR /app/frontend
+# npm ci installs exactly what package-lock.json lists (what CI tested).
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+# --- server ---
+FROM python:3.15-slim AS runtime
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
+WORKDIR /app
+
+COPY backend/pyproject.toml ./
+COPY backend/bookend ./bookend
+COPY --from=frontend /app/backend/bookend/static ./bookend/static
+RUN pip install .
+
+# Bookend runs as PUID:PGID (default 1000:1000), not root, like the *arr images: the
+# entrypoint hands the data folder to that user once, then switches to it
+# (backend/bookend/container.py). PUID=0 keeps running as root.
+ENV BOOKEND_DATA_DIR=/data PUID=1000 PGID=1000 UMASK=022
+VOLUME ["/data"]
+EXPOSE 7990
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request,sys; \
+sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:7990/api/system/health', timeout=4).status == 200 else 1)"
+
+ENTRYPOINT ["python", "-m", "bookend.container"]
+CMD ["bookend"]
