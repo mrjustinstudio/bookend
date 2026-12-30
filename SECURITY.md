@@ -2,10 +2,15 @@
 
 ## Reporting a problem
 
-Please report security problems privately, by email to **hello@mrjustin.studio**, not in a public
-issue. Say what you found, which version (it's on **My account**, or in `docker logs`), and how to
-see it happen. You'll get a reply within a week; once it's fixed, the CHANGELOG says so, with
-thanks if you want them.
+Please report security problems privately, not in a public issue. Either:
+
+- on GitHub, under **Security** > **Report a vulnerability**
+  ([report one here](https://github.com/mrjustinstudio/bookend/security/advisories/new)), or
+- by email to **hello@mrjustin.studio**.
+
+Say what you found, which version (it's on **My account**, or in `docker logs`), and how to see it
+happen. You'll get a reply within a week; once it's fixed, the CHANGELOG says so, with thanks if
+you want them.
 
 ## Versions that get fixes
 

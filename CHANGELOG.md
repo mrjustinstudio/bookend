@@ -6,6 +6,54 @@ What changes in each version of Bookend's server and website. The format follows
 
 ## [Unreleased]
 
+### In the phone, Apple TV and Android Auto apps (not public yet)
+
+- The phone app opens on a real opening screen: the Bookend book alone, in blue, on Bookend's light
+  or dark background as the phone is set. It goes as soon as the first screen is ready, and after
+  3 seconds at the most, so a slow sign-in check or an unreachable server never leaves it up.
+  Android Auto starts without it. (New package: expo-splash-screen.)
+
+## [0.10.0-beta.2] - 2026-12-30
+
+A small beta on top of 0.10.0-beta.1: one fix, newer packages, and the Android app's home-network
+fix. The database doesn't change (it stays at version 7), the API is the same, and there's nothing
+to do after updating. Every fix in 0.9.1 was already in 0.10.0-beta.1. The phone, Apple TV and
+Android Auto apps aren't public yet; what's new in them is listed at the end, under its own heading.
+
+### Fixed
+
+- Saving the listening place while the same session was closing (leaving the page as a save went
+  out, or two closes at once) no longer fails with a server error or logs a database warning. The
+  player is told the session has ended and starts a new one when it plays on.
+
+### Changed
+
+- Package updates: the server needs FastAPI 0.169 or later, uvicorn 0.58 and pydantic-settings
+  2.16.4 (a new image already installs these or newer). The website uses React Router 8.5.5, and
+  its build Vite 8.4.6 and Vite's React plugin 6.4.0.
+- The server needs websockets 17.4 or later (for Audiobookshelf's live connection, which finds new
+  books as they're added). A new image already installs it. A test now drops that connection over
+  a real WebSocket and checks Bookend connects again and hears the next new book.
+- Security problems can be reported privately on GitHub too (Security > Report a vulnerability), as
+  SECURITY.md now says, as well as by email.
+- The README shows the 0.10 Home page (light or dark, as your GitHub is set) and covers the setup
+  checklist, search as you type, the light look, Copy diagnostics and Your data.
+
+### In the phone, Apple TV and Android Auto apps (not public yet)
+
+- The Android app reaches a Bookend at a plain http:// address on the home network (such as
+  http://192.168.1.10:7990) in the finished app too, not only in test builds. It still sends plain
+  http only to a home address: a private IPv4 address, the phone itself or a `.local` name. That
+  holds for every request, picture, download and track, the car's covers, and after a redirect.
+- A name that only starts like a home address (`10.example.com`) no longer counts as one, so it
+  needs https:// like any other.
+- The first screen says why an http:// address was turned down, with an example of one that works,
+  in all five languages.
+- The iPhone and Apple TV apps say they may reach addresses on the home network
+  (`NSAllowsLocalNetworking`), which iPhones with iOS 17 or later need for an IP address.
+- Only Bookend's own pictures and files get this phone's Bookend key. Bookend sends only its own
+  today, so this keeps it that way if another site's picture ever turns up.
+
 ## [0.10.0-beta.1] - 2026-12-30
 
 The second public beta, for the Docker image. Upgrading from 0.9.0 brings the database up to date
@@ -228,6 +276,25 @@ out, they'll have:
 - Package updates for clean audits: node-forge 1.6.0, minimatch 11.0.31, css-what 8.1.0 and
   domutils 4.1.2.
 
+## [0.9.1] - 2026-12-30
+
+**Who is affected:** anyone running 0.9.0. Anyone who could reach Bookend, signed in or not, could
+send it a request big enough to use up the server's memory and stop it. 0.9.1 turns such requests
+away, along with three smaller problems below. 0.10.0-beta.1 already has these fixes.
+
+**What to do:** update to 0.9.1. Nothing changes in the database, and there's nothing to do
+afterwards.
+
+### Security
+
+- Requests are limited to 1 MB; the two uploads (a cover, a picture) keep their 10 MB. Before this,
+  a request of any size was read whole, even before signing in.
+- A small picture that would open huge (a PNG, WebP or GIF over 16 million pixels) is turned away
+  before it's read; a JPEG is read at a smaller size, and two pictures are read at a time at most.
+- A Basic sign-in header from a proxy in front of Bookend no longer skips the check for changes
+  sent from another site. Only the phone apps' own key does.
+- The image no longer carries pip, nor the old part of setuptools pip brings (CVE-2025-47273).
+
 ## [0.9.0] - 2026-12-27
 
 The first public release, a beta.
@@ -274,6 +341,8 @@ people's servers.
   films need no server change.
 - The version shown in the app comes from the package, never a second copy.
 
-[Unreleased]: https://github.com/mrjustinstudio/bookend/compare/v0.10.0-beta.1...HEAD
+[Unreleased]: https://github.com/mrjustinstudio/bookend/compare/v0.10.0-beta.2...HEAD
+[0.10.0-beta.2]: https://github.com/mrjustinstudio/bookend/releases/tag/v0.10.0-beta.2
 [0.10.0-beta.1]: https://github.com/mrjustinstudio/bookend/releases/tag/v0.10.0-beta.1
+[0.9.1]: https://github.com/mrjustinstudio/bookend/releases/tag/v0.9.1
 [0.9.0]: https://github.com/mrjustinstudio/bookend/releases/tag/v0.9.0

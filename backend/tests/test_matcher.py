@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 
 import pytest
 from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosed
 
 from bookend.services import abs_socket, matcher, matching
 
@@ -184,6 +186,102 @@ def test_after_a_drop_it_catches_up(running, abs_server, monkeypatch):
     page = wait_for(lambda: (p := state(running))["counts"]["chapters"] == done + 1 and p)
     assert page["status"]["connection"]["state"] == "listening"
     assert any(c["item_id"] == "item-missed" for c in page["history"])
+
+
+class RealLive:
+    """ABS's live connection on a real WebSocket server (its own thread),
+    signing keys in as the stand-in Audiobookshelf does. The other tests use
+    an in-memory stand-in; this one goes through the websockets package."""
+
+    def __init__(self, abs_):
+        self.abs = abs_
+        self.sockets: list = []  # signed in and not dropped
+        self.connections = 0
+        self.loop = asyncio.new_event_loop()
+        self._up = threading.Event()
+        self._thread = threading.Thread(
+            target=self.loop.run_until_complete, args=(self._serve(),), daemon=True
+        )
+        self._thread.start()
+        assert self._up.wait(5)
+
+    async def _serve(self) -> None:
+        self._stop = asyncio.Event()
+        async with serve(self._handle, "127.0.0.1", 0) as server:
+            self.url = (
+                f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}/socket.io/?EIO=4&transport=websocket"
+            )
+            self._up.set()
+            await self._stop.wait()
+
+    async def _handle(self, ws) -> None:
+        self.connections += 1
+        await ws.send('0{"sid":"real","upgrades":[],"pingInterval":25000,"pingTimeout":20000}')
+        try:
+            async for message in ws:
+                if message == "40":
+                    await ws.send('40{"sid":"real-socket"}')
+                elif message.startswith("42"):
+                    name, *args = json.loads(message[2:])
+                    user = self.abs.access.get(args[0]) if name == "auth" and args else None
+                    if user and self.abs.active.get(user):
+                        self.sockets.append(ws)
+                        await ws.send("42" + json.dumps(["init", {"userId": user}]))
+                    else:
+                        await ws.send('42["auth_failed",{"message":"Invalid token"}]')
+        except ConnectionClosed:
+            pass  # dropped (drop()) or Bookend went away
+
+    async def connect(self, url: str):
+        """Bookend's own connect (the websockets package), to this server."""
+        return await abs_socket.connect(self.url)
+
+    def send(self, name: str, data) -> int:
+        socks = list(self.sockets)
+        for ws in socks:
+            asyncio.run_coroutine_threadsafe(ws.send("42" + json.dumps([name, data])), self.loop).result(5)
+        return len(socks)
+
+    def drop(self) -> None:
+        """The network goes: the TCP connection ends with no closing handshake."""
+        socks, self.sockets = self.sockets, []
+        for ws in socks:
+            self.loop.call_soon_threadsafe(ws.transport.abort)
+
+    def close(self) -> None:
+        self.loop.call_soon_threadsafe(self._stop.set)
+        self._thread.join(5)
+
+
+@pytest.fixture
+def real_live(abs_server):
+    """Before ``running``: the app is made with this connect."""
+    live = RealLive(abs_server)
+    abs_server.live.connect = live.connect
+    yield live
+    live.close()
+
+
+def test_a_real_connection_that_drops_comes_back(real_live, running, abs_server, monkeypatch):
+    monkeypatch.setattr(matcher, "RECONNECT", (0.5,))
+    connect_key(running, abs_server)
+    wait_for(lambda: state(running)["status"]["connection"]["state"] == "listening")
+    wait_for(lambda: matching_setting(matching.BACKFILL) == "done")
+    assert real_live.connections == 1
+    real_live.drop()
+    page = wait_for(lambda: (p := state(running))["status"]["connection"]["state"] == "problem" and p)
+    assert "Trying again" in page["status"]["connection"]["detail"]
+    wait_for(lambda: real_live.sockets and state(running)["status"]["connection"]["state"] == "listening")
+    assert real_live.connections == 2
+    # A new book's event comes over the new connection and is matched.
+    done = state(running)["counts"]["chapters"]
+    new = _book("item-after", AUDIO, "The Lone File", (WEIR, "Andy Weir"), tracks=1, duration=3600.0)
+    new["media"]["chapters"] = []
+    new["addedAt"] = 1_766_100_000_000
+    abs_server.library.items["item-after"] = new
+    assert real_live.send("item_added", new) == 1
+    page = wait_for(lambda: (p := state(running))["counts"]["chapters"] == done + 1 and p)
+    assert any(c["item_id"] == "item-after" for c in page["history"])
 
 
 def test_switched_off_it_doesnt_listen(running, abs_server):

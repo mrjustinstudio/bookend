@@ -4,20 +4,20 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bookend"
-version = "0.10.0-beta.1"
+version = "0.10.0-beta.2"
 description = "Listen to audiobooks and read ebooks and comics from your own server"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi>=0.168",
-    "uvicorn[standard]>=0.56",  # 0.35+ reads address ranges in forwarded_allow_ips
+    "fastapi>=0.169.0",
+    "uvicorn[standard]>=0.58.0",  # 0.35+ reads address ranges in forwarded_allow_ips
     "sqlalchemy>=2.1.10",
     "pydantic>=2.14",
-    "pydantic-settings>=2.16",
+    "pydantic-settings>=2.16.4",
     "httpx>=0.29",
     # Audiobookshelf's live connection (automatic matching). uvicorn[standard]
     # installs it too; listed because Bookend uses it directly.
-    "websockets>=14",
+    "websockets>=17.4",
     # Pictures people upload for covers: checked, turned upright, stripped of
     # their metadata (such as where a photo was taken) and resized.
     "pillow>=13.0",

@@ -202,6 +202,41 @@ def test_saving_after_abs_forgot_the_session(root, abs_server):
     assert abs_server.library.progress["u-root"][PHM]["currentTime"] == 29500
 
 
+def _ended_meanwhile(monkeypatch, name, answer):
+    """Audiobookshelf answers just as another request (the app's own close,
+    or a new session clearing old ones) takes the session's row away."""
+    real = getattr(playback, name)
+
+    def racing(abs_, session_id, *args, **kwargs):
+        result = real(abs_, session_id, *args, **kwargs)
+        with SessionLocal() as other:
+            other.query(PlaySession).filter(PlaySession.id == session_id).delete()
+            other.commit()
+        return answer if answer is not None else result
+
+    monkeypatch.setattr(playback, name, racing)
+
+
+@pytest.mark.filterwarnings("error::sqlalchemy.exc.SAWarning")
+@pytest.mark.parametrize("abs_still_has_it", [True, False])
+def test_a_save_while_the_session_ends_is_no_error(root, monkeypatch, abs_still_has_it):
+    sid = play(root)["session_id"]
+    _ended_meanwhile(monkeypatch, "save", abs_still_has_it)
+    r = root.post(f"/api/play/{sid}/save", json={"current_time": 15000, "time_listened": 15})
+    # The session is gone either way, so the app starts a new one when it plays on.
+    assert r.status_code == 200 and r.json() == {"open": False}
+    assert root.post(f"/api/play/{sid}/save", json={"current_time": 1}).status_code == 404
+
+
+@pytest.mark.filterwarnings("error::sqlalchemy.exc.SAWarning")
+def test_two_closes_at_once_are_no_error(root, monkeypatch, abs_server):
+    sid = play(root)["session_id"]
+    _ended_meanwhile(monkeypatch, "close", None)
+    r = root.post(f"/api/play/{sid}/close", json={"current_time": 15030, "time_listened": 30})
+    assert r.status_code == 200 and r.json() == {"closed": True}
+    assert abs_server.library.progress["u-root"][PHM]["currentTime"] == 15030
+
+
 def test_sessions_belong_to_one_person(root, kid):
     sid = play(root)["session_id"]
     assert kid.post(f"/api/play/{sid}/save", json={"current_time": 1}).status_code == 404

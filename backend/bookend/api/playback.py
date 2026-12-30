@@ -14,7 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
@@ -210,14 +210,22 @@ def save_place(
             abs_, ps.id, ps.item_id, body.current_time, body.time_listened, body.duration, ps.episode_id
         ),
     )
+    # While Audiobookshelf answered, the row may have gone: the app's own
+    # close, or a new session clearing old ones. Statements by id, not the
+    # loaded row, so a row that's gone is no error.
+    mine = PlaySession.id == session_id
     if still_open:
-        ps.last_saved_at = _now_ms()
-        ps.last_place = body.current_time
+        kept = db.execute(
+            update(PlaySession).where(mine).values(last_saved_at=_now_ms(), last_place=body.current_time)
+        )
+        still_open = kept.rowcount == 1
+    else:
+        db.execute(delete(PlaySession).where(mine))
+    db.commit()
+    if still_open:
         listening.heard(row.account_id, session_id)
     else:
-        db.delete(ps)
         listening.stopped(row.account_id, session_id)
-    db.commit()
     return {"open": still_open}
 
 
@@ -238,7 +246,8 @@ def close_session(
             abs_, ps.id, ps.item_id, body.current_time, body.time_listened, body.duration, ps.episode_id
         ),
     )
-    db.delete(ps)
+    # Two closes at once (or a close and a save) may both get here.
+    db.execute(delete(PlaySession).where(PlaySession.id == session_id))
     db.commit()
     listening.stopped(row.account_id, session_id)
     return {"closed": True}

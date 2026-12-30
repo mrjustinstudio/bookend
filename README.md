@@ -10,8 +10,10 @@ join this repository when they're released.
 else's. Please [open an issue](https://github.com/mrjustinstudio/bookend/issues) when something
 doesn't work.
 
-![Bookend's Home page with a made-up library: Continue Listening, Recently Added and Continue
-Reading shelves of audiobook and ebook covers](docs/images/home.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/home-light.png">
+  <img src="docs/images/home.png" alt="Bookend's Home page with a made-up library: Continue Listening, Recently Added and Continue Reading shelves of audiobook and ebook covers, with Podcasts, Comics and Music in the menu">
+</picture>
 
 - **Listen**: speed, sleep timer, chapters, rewind 10 s and skip 30 s (double-tap too), headphone
   and keyboard keys, a pop-out player, and your place kept across devices. Every amount is yours to
@@ -25,8 +27,10 @@ Reading shelves of audiobook and ebook covers](docs/images/home.png)
 - **Automatic matching** and chapters from Audible through Audiobookshelf, and descriptions from
   Open Library for books that have none.
 - **Send to Kindle**, **Link a TV** with a code, and the whole website in the phone's browser.
-- **Keyboard shortcuts** (`/` or Ctrl/⌘ K for Search, `?` lists them all), and for admins a
-  **Restart** in the account menu that reloads the page when Bookend is back.
+- **Search as you type**, **keyboard shortcuts** (`/` or Ctrl/⌘ K for Search, `?` lists them all),
+  and for admins a **Restart** in the account menu that reloads the page when Bookend is back.
+- **Light or dark**: Settings > Appearance follows the browser's setting, or keeps to Light or
+  Dark. With "reduce motion" on, nothing pulses, slides or fades.
 - **Move over from BookLore or Grimmory**: everyone's shelves, finished books, places and
   bookmarks (comics in Kavita too), shown first, backed up, and undoable.
 - **Music and podcasts**: albums, artists and playlists from your own
@@ -56,7 +60,9 @@ comics) and Bindarr (lists for automatic collections) are optional.
 4. Open `http://<your-server>:7990` and sign in with an Audiobookshelf **admin** account. On a new
    Bookend an admin signs in first; everyone else can sign in after that, with their own
    Audiobookshelf user name and password.
-5. Open **Connections** and paste the keys (next section).
+5. **Set up Bookend** opens next: a checklist that connects each app one at a time, with a "Setup
+   not finished" reminder until it's done. The keys it asks for are in the next section; the same
+   list stays on **Connections**.
 
 The image is `ghcr.io/mrjustinstudio/bookend` for amd64 and arm64. `:latest` is the stable version;
 use `:beta` to try the next one early, or a version such as `:1.0.0` (no "v"), `:1.0` or `:1` to stay
@@ -364,6 +370,9 @@ list of every book in the library that shares them (one card per book; `GET /api
 - The container runs as an ordinary user (`PUID:PGID`), not root.
 - API keys and passwords pasted into Bookend are never sent back to any page, and never written to
   the logs.
+- **Your data** (My account) downloads everything Bookend keeps about you, as JSON or as CSV files
+  in a zip: account, settings, places, bookmarks, collections, signed-in devices and reported
+  problems. Never a password or sign-in key.
 - Known limits: "Can download" hides saving to the phone, but streaming has to send the audio
   files, so someone determined can still save them. Comic pictures don't check which Kavita
   library they're in (the JSON does). The data folder holds keys in plain text, so keep it
@@ -374,7 +383,10 @@ To report a security problem privately, see [SECURITY.md](SECURITY.md).
 ## Help
 
 - Questions, problems and ideas: [GitHub issues](https://github.com/mrjustinstudio/bookend/issues).
-  Please say which version you run (it's on **My account**) and what you saw.
+  Please say which version you run (it's on **My account**) and what you saw. Admins can add the
+  text from **Copy diagnostics** on **System > Status**: the version, sizes, each connection's
+  check and the last warnings and errors, with people's names, mail addresses, connection
+  addresses, keys and file paths left out.
 - Guides (install, connecting apps, accounts, matching, away from home):
   [wiki.mrjustin.studio/bookend](https://wiki.mrjustin.studio/bookend). Bookend's website:
   [readbookend.app](https://readbookend.app).
