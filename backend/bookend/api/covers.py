@@ -127,7 +127,7 @@ def set_cover(
     return {"ok": True}
 
 
-@router.post("/items/{item_id}/cover/upload")
+@router.post("/items/{item_id}/cover/upload", max_body_size=covers.MAX_PICTURE)
 async def upload_cover(
     item_id: Id,
     request: Request,

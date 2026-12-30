@@ -29,7 +29,11 @@ from .covers import MAX_PICTURE, PictureError, picture_kind
 from .versions import TimedCache
 
 LONGEST = 2000  # pixels, the longest side kept
-MAX_PIXELS = 60_000_000  # anything bigger is turned away before it's read
+# Anything bigger is turned away before it's read. A JPEG is read at a
+# fraction of its size (Image.draft); a PNG, WebP or GIF is read whole, and a
+# small file can hold a huge one, so those have a lower limit.
+MAX_PIXELS = 60_000_000
+MAX_PIXELS_WHOLE = 16_000_000
 MIN_SIDE = 32
 GALLERY = 60  # most pictures one book's gallery shows
 TARGET = re.compile(
@@ -41,6 +45,9 @@ COMIC_COVER = re.compile(r"^/api/comics/series/([1-9]\d{0,9}|order-[0-9a-f]{12})
 _sized = TimedCache(3600, size=400)  # (picture, width) -> bytes
 _mine = TimedCache(300, size=500)  # account -> {target: picture id}
 _lock = threading.Lock()
+# Two pictures read at a time (each can take ~100 MB while it's read); the
+# others wait their turn.
+_reading = threading.BoundedSemaphore(2)
 
 
 def folder() -> Path:
@@ -61,19 +68,22 @@ def prepare(content: bytes) -> tuple[bytes, int, int]:
     if picture_kind(content) is None:
         raise PictureError("That isn't a picture (JPEG, PNG, WebP or GIF).", 415)
     try:
-        with Image.open(io.BytesIO(content)) as img:
+        with _reading, Image.open(io.BytesIO(content)) as img:
             if img.format not in ("JPEG", "PNG", "WEBP", "GIF"):
                 raise PictureError("That isn't a picture (JPEG, PNG, WebP or GIF).", 415)
             w, h = img.size
-            if w * h > MAX_PIXELS:
+            if w * h > (MAX_PIXELS if img.format == "JPEG" else MAX_PIXELS_WHOLE):
                 raise PictureError("That picture has too many pixels to use.", 413)
             if min(w, h) < MIN_SIDE:
                 raise PictureError("That picture is too small to use as a cover.", 422)
             img.seek(0)  # a moving picture's first frame
-            upright = ImageOps.exif_transpose(img) or img
-            clear = upright.mode in ("RGBA", "LA") or "transparency" in upright.info
-            out = upright.convert("RGBA" if clear else "RGB")
+            if img.format == "JPEG":
+                img.draft(None, (LONGEST, LONGEST))  # read at 1/2, 1/4 or 1/8 when that's still big enough
+            # Made small first, then turned upright: the copies are of the small one.
+            clear = img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info
+            out = img if img.mode == ("RGBA" if clear else "RGB") else img.convert("RGBA" if clear else "RGB")
             out.thumbnail((LONGEST, LONGEST), Image.Resampling.LANCZOS)
+            out = ImageOps.exif_transpose(out) or out
             out.info = {}  # nothing about the camera or the place
             buf = io.BytesIO()
             out.save(buf, "WEBP", quality=88, method=4)

@@ -130,7 +130,7 @@ def _keep(db: Session, row: SignIn, targets: list[str], content: bytes, choose: 
     return {"id": pic.id, "picture": pictures.address(pic.id), "chosen": choose}
 
 
-@router.post("/pictures")
+@router.post("/pictures", max_body_size=covers.MAX_PICTURE)
 async def upload_picture(
     target: Target,
     request: Request,

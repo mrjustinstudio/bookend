@@ -6,6 +6,25 @@ What changes in each version of Bookend's server and website. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] - Unreleased
+
+**Who is affected:** anyone running 0.9.0. Anyone who could reach Bookend, signed in or not, could
+send it a request big enough to use up the server's memory and stop it. 0.9.1 turns such requests
+away, along with three smaller problems below. 0.10.0-beta.1 already has these fixes.
+
+**What to do:** update to 0.9.1. Nothing changes in the database, and there's nothing to do
+afterwards.
+
+### Security
+
+- Requests are limited to 1 MB; the two uploads (a cover, a picture) keep their 10 MB. Before this,
+  a request of any size was read whole, even before signing in.
+- A small picture that would open huge (a PNG, WebP or GIF over 16 million pixels) is turned away
+  before it's read; a JPEG is read at a smaller size, and two pictures are read at a time at most.
+- A Basic sign-in header from a proxy in front of Bookend no longer skips the check for changes
+  sent from another site. Only the phone apps' own key does.
+- The image no longer carries pip, nor the old part of setuptools pip brings (CVE-2025-47273).
+
 ## [0.9.0] - 2026-12-27
 
 The first public release, a beta.

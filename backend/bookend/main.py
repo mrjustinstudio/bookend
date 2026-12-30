@@ -117,6 +117,11 @@ PAGE_POLICY = "; ".join(
 # API answers are data, never pages: if one is opened on its own (a cover, a
 # file), it can't run anything.
 API_POLICY = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; frame-ancestors 'none'"
+# The most any request may send (a sentence of words, a list of bookmarks or
+# settings is a few KB); 413 above it. The two uploads (a cover, a picture)
+# say their own.
+MAX_BODY = 1024 * 1024
+
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
@@ -265,7 +270,8 @@ class SecurityHeaders:
         """A change sent by a page of another site (another address under
         the same parent domain counts) using the browser's cookie. Phones send their key in
         a header and browsers' own requests say same-origin, so neither is
-        caught."""
+        caught. Only a Bearer key counts as the phone's: a browser adds
+        Basic login details for a password-protected proxy by itself."""
         if scope["method"] not in UNSAFE_METHODS:
             return False
         site = authorization = None
@@ -274,7 +280,8 @@ class SecurityHeaders:
                 site = value.decode("latin-1")
             elif name == b"authorization":
                 authorization = value
-        return authorization is None and site in ("cross-site", "same-site")
+        phone = authorization is not None and authorization[:7].lower() == b"bearer "
+        return not phone and site in ("cross-site", "same-site")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -326,6 +333,9 @@ def create_app(
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        # Bodies are read before anyone is checked: none bigger than this,
+        # apart from the two uploads, which set their own (MAX_BODY).
+        max_body_size=MAX_BODY,
     )
     app.state.login_throttle = LoginThrottle()
     # When each device last checked its person with Audiobookshelf (auth.recheck).

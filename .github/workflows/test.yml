@@ -185,6 +185,12 @@ jobs:
           curl -fsS http://127.0.0.1:7990/api/system/health
           curl -fsS http://127.0.0.1:7990/ | grep -q '<div id="root">'
           docker logs bk
+      - name: Has no pip, nor the old setuptools pip carries
+        run: |
+          if docker exec bk python -c 'import pip' 2>/dev/null; then echo "pip is still in the image"; exit 1; fi
+          if docker exec bk sh -c 'ls -d /usr/local/lib/python3*/ensurepip/_bundled' 2>/dev/null; then
+            echo "ensurepip's bundled pip is still in the image"; exit 1
+          fi
       - name: Runs as PUID 1000, not root, and owns its data folder
         run: |
           test "$(docker exec bk python -c 'import os; print(os.stat("/proc/1").st_uid)')" = 1000
