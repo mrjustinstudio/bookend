@@ -234,3 +234,33 @@ def test_the_last_before_upgrade_backup_skips_ones_from_newer_bookends(root):
     assert backups.last_before_upgrade()["name"] == made["name"]
     backups.make("manual", T + 60)
     assert backups.last_before_upgrade()["name"] == made["name"]
+
+
+def test_a_backup_with_dot_names_or_a_link_writes_nothing_outside(tmp_path):
+    # Restoring reads two fixed entries (manifest.json and bookend.db) into a file Bookend names
+    # itself; it never unpacks a backup by the names inside it. An entry named "../escape.db",
+    # one named "..", and a bookend.db that is a link to another file change nothing outside
+    # and are turned down.
+    import stat
+
+    bad = tmp_path / "upload" / "bad.zip"
+    bad.parent.mkdir()
+    with zipfile.ZipFile(bad, "w") as z:
+        z.writestr("manifest.json", json.dumps({"app": "Bookend"}))
+        z.writestr("../escape.db", b"SQLite format 3\x00")
+        z.writestr("..", b"x")
+        link = zipfile.ZipInfo("bookend.db")
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        z.writestr(link, "/etc/passwd")
+    into = tmp_path / "upload" / "work" / "check.db"
+    into.parent.mkdir()
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    try:
+        backups.check_file(bad, into)
+    except backups.BadBackup as e:
+        assert "can't be opened" in str(e) or "isn't Bookend's" in str(e)
+    else:
+        raise AssertionError("a link in place of the database was taken")
+    after = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    assert [p for p in after if p not in before] == [into.relative_to(tmp_path)]
+    assert not (tmp_path / "escape.db").exists() and into.read_bytes() == b"/etc/passwd"

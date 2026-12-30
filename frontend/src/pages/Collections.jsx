@@ -32,12 +32,13 @@ export function collectionPath(c) {
 function CollectionCard({ c }) {
   const count = c.count == null ? '' : tp(c.count, '{n} book', '{n} books');
   return (
-    <Link to={collectionPath(c)} className="group block space-y-1" aria-label={`${c.name}${count ? `, ${count}` : ''}`}>
+    <Link to={collectionPath(c)} className="group block space-y-1">
       <Mosaic covers={c.covers} cover={c.picture || c.cover} name={c.name} />
       <p className="line-clamp-2 text-sm font-medium group-hover:text-sky-400">{c.name}</p>
       <p className="text-xs text-zinc-400">
         {count}
-        {c.rule ? <span className="ml-1 rounded bg-zinc-800 px-1 text-sky-400">{t('Automatic')}</span> : null}
+        {/* A space, not a margin, so the card's name reads "2 books Automatic". */}
+        {c.rule ? <>{count ? ' ' : ''}<span className="rounded bg-zinc-800 px-1 text-sky-400">{t('Automatic')}</span></> : null}
       </p>
     </Link>
   );

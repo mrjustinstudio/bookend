@@ -411,7 +411,6 @@
   "Type Navidrome's whole address, starting with http:// or https://.": "Saisissez l’adresse complète de Navidrome, en commençant par http:// ou https://.",
   "Type just Navidrome's address, with nothing after a ? or #, and no password in it.": "Saisissez seulement l’adresse de Navidrome, sans rien après un ? ou un #, et sans mot de passe dedans.",
   "Type the Navidrome account's password.": "Saisissez le mot de passe du compte Navidrome.",
-  "Type the address the way you open BookLore in a browser, like http://192.168.1.20:6060.": "Saisissez l’adresse comme vous ouvrez BookLore dans un navigateur, par exemple http://192.168.1.20:6060.",
   "Type the book's ASIN first.": "Saisissez d’abord l’ASIN du livre.",
   "Type the code the TV shows.": "Saisissez le code affiché sur la TV.",
   "Type the password again: the mail server or login changed, and the saved password only goes to the server it was typed for.": "Saisissez à nouveau le mot de passe : le serveur de messagerie ou l’identifiant a changé, et le mot de passe enregistré n’est envoyé qu’au serveur pour lequel il a été saisi.",
@@ -472,5 +471,8 @@
     "other": "{n} livres de plus"
   },
   "{reason} It's on the Matching page under Needs a look.": "{reason} Il se trouve sur la page Correspondances, sous À vérifier.",
-  "{title}, sent from Bookend.": "{title}, envoyé depuis Bookend."
+  "{title}, sent from Bookend.": "{title}, envoyé depuis Bookend.",
+  "Type the address the way you open BookLore in a browser, like http://booklore:6060.": "Saisissez l’adresse comme vous ouvrez BookLore dans un navigateur, par exemple http://booklore:6060.",
+  "That doesn't look like a key: keys have only plain letters, numbers and signs, with no spaces. Copy it again.": "Ça ne ressemble pas à une clé : une clé n’a que des lettres, des chiffres et des signes simples, sans espaces. Copiez-la à nouveau.",
+  "Bookend's {setting} setting isn't a web address (it should start with http:// or https://). Fix it, then start Bookend again.": "Le réglage {setting} de Bookend n’est pas une adresse web (elle doit commencer par http:// ou https://). Corrigez-le, puis redémarrez Bookend."
 }

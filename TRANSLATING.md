@@ -25,9 +25,6 @@ and you don't need to be a programmer to help.
 | --- | --- | --- |
 | The website | `frontend/src/locales/` | `es.json`, `pt-BR.json` |
 | The server's messages (errors and labels the website and apps show) | `backend/bookend/locales/` | `es.json`, `pt-BR.json` |
-| The phone app, Android Auto and the Apple TV app | `mobile/src/locales/` | `es.json`, `pt-BR.json` |
-| The few car buttons Android draws itself | `mobile/modules/bookend-car/android/src/main/res/values-<language>/strings.xml` | `values-es`, `values-pt-rBR` |
-| The iPhone's and Apple TV's own words: the language list in Settings and the home-network question | `mobile/native-locales/` | `es.json`, `pt-BR.json`, plus `en.json` |
 
 Name a new file after the language, adding the country only when the language differs by
 country: `it.json`, `nl.json`, `pt-PT.json`, `zh-TW.json`. Someone who picks Mexican Spanish
@@ -61,27 +58,16 @@ them ([the list for each language](https://www.unicode.org/cldr/charts/latest/su
    node scripts/i18n-check.mjs --write it
    ```
 
-   From the `mobile` folder, for the phone, car and Apple TV:
-
-   ```sh
-   node scripts/i18n-check.mjs --write it
-   ```
-
    From the top folder, for the server's messages:
 
    ```sh
    python scripts/i18n_check.py --write it
    ```
 
-2. Add the language to `FILES` and `LANGUAGE_NAMES` in `mobile/src/i18n.js` and to
-   `LANGUAGE_NAMES` in `frontend/src/i18n.js`, so it is offered, and to `LANGUAGES` in
-   `backend/bookend/languages.py`, so an account can keep it.
-3. Copy `mobile/native-locales/en.json` to your language's name, and add it to `locales` in
-   `mobile/app.json` and `tv/app.json`. Keep `en.json` English: it tells the iPhone that English
-   is one of the app's languages.
-4. For the car, copy `mobile/modules/bookend-car/android/src/main/res/values/strings.xml` to a
-   `values-<language>` folder (`values-it`, `values-pt-rPT`) and translate it.
-5. Fill in what you can, and send a pull request. A maintainer can help with steps 2 to 4.
+2. Add the language to `LANGUAGE_NAMES` in `frontend/src/i18n.js`, so it is offered, and to
+   `LANGUAGES` in `backend/bookend/languages.py`, so an account can keep it.
+3. Fill in what you can, and send a pull request. A maintainer can help with everything but
+   the words themselves.
 
 ## Keep files up to date
 
@@ -96,8 +82,6 @@ every file, and a translation may only use the `{values}` its English has.
 
 - Website: `t('Save')`, `t('Remove {title}?', { title })` and
   `tp(count, '{n} book', '{n} books')` from `frontend/src/i18n.js`. Dates use `dateLocale()`.
-- Phone, car and Apple TV: the same helpers from `mobile/src/i18n.js`. The TV imports the same
-  file.
 - Words kept outside a component are marked `N('…')`, or kept in `labels({ … })`, and shown with
   `t()`.
 - Server: `tr("…")`, `tr_n(count, "…", "…")` and `keep("…")` from `backend/bookend/words.py`.
@@ -107,4 +91,4 @@ every file, and a translation may only use the `{values}` its English has.
   translated pieces together. Keys must be plain strings in quotes, so the check script finds
   them.
 - The language is the one saved on the person's account (My account menu > Language on the
-  website, More > Language on the phone), else the browser's or the device's own.
+  website), else the browser's own.

@@ -411,7 +411,6 @@
   "Type Navidrome's whole address, starting with http:// or https://.": "Digite o endereço completo do Navidrome, começando com http:// ou https://.",
   "Type just Navidrome's address, with nothing after a ? or #, and no password in it.": "Digite só o endereço do Navidrome, sem nada depois de um ? ou #, e sem senha nele.",
   "Type the Navidrome account's password.": "Digite a senha da conta do Navidrome.",
-  "Type the address the way you open BookLore in a browser, like http://192.168.1.20:6060.": "Digite o endereço do jeito que você abre o BookLore no navegador, como http://192.168.1.20:6060.",
   "Type the book's ASIN first.": "Digite o ASIN do livro primeiro.",
   "Type the code the TV shows.": "Digite o código que aparece na TV.",
   "Type the password again: the mail server or login changed, and the saved password only goes to the server it was typed for.": "Digite a senha de novo: o servidor de e-mail ou o login mudou, e a senha salva só vai para o servidor para o qual ela foi digitada.",
@@ -472,5 +471,8 @@
     "other": "Mais {n} livros"
   },
   "{reason} It's on the Matching page under Needs a look.": "{reason} Está na página Correspondência, em Precisa de atenção.",
-  "{title}, sent from Bookend.": "{title}, enviado pelo Bookend."
+  "{title}, sent from Bookend.": "{title}, enviado pelo Bookend.",
+  "Type the address the way you open BookLore in a browser, like http://booklore:6060.": "Digite o endereço do jeito que você abre o BookLore no navegador, como http://booklore:6060.",
+  "That doesn't look like a key: keys have only plain letters, numbers and signs, with no spaces. Copy it again.": "Isso não parece uma chave: chaves têm só letras, números e sinais simples, sem espaços. Copie de novo.",
+  "Bookend's {setting} setting isn't a web address (it should start with http:// or https://). Fix it, then start Bookend again.": "A configuração {setting} do Bookend não é um endereço web (deveria começar com http:// ou https://). Corrija e inicie o Bookend de novo."
 }

@@ -141,7 +141,7 @@ describe('the Music section', () => {
     renderAt('/music', engine);
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText('Find music'), 'night');
-    expect(await screen.findByRole('link', { name: 'Night Garden, The Quiet Owls' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /^Night Garden The Quiet Owls/ })).toBeInTheDocument();
     const searches = fetchMock.mock.calls.filter(([u]) => u.startsWith('/api/music/search'));
     expect(searches.map(([u]) => u)).toEqual(['/api/music/search?q=night']);
   });
@@ -153,7 +153,7 @@ describe('the Music section', () => {
     });
     const { engine } = makeEngine();
     renderAt('/music', engine);
-    expect(await screen.findByRole('link', { name: 'Night Garden, The Quiet Owls' })).toHaveAttribute('href', '/music/album/al-1');
+    expect(await screen.findByRole('link', { name: /^Night Garden The Quiet Owls/ })).toHaveAttribute('href', '/music/album/al-1');
     const user = userEvent.setup();
     await user.click(screen.getByRole('link', { name: 'Artists' }));
     expect(await screen.findByRole('link', { name: /The Quiet Owls/ })).toHaveAttribute('href', '/music/artist/ar-1');
@@ -165,9 +165,9 @@ describe('the Music section', () => {
     renderAt('/music/album/al-1', engine);
     expect(await screen.findByRole('heading', { name: 'Night Garden' })).toBeInTheDocument();
     expect(screen.getByText('2021 · Ambient · 2 songs · 13 min')).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Explicit')).toHaveLength(1);
+    expect(screen.getAllByTitle('Explicit')).toHaveLength(1);
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Play Fern Hour' }));
+    await user.click(screen.getByRole('button', { name: /^Play Fern Hour/ }));
     expect(audio.src).toBe('/api/music/stream/s-2');
     await user.click(screen.getByRole('button', { name: 'Play' }));
     expect(audio.src).toBe('/api/music/stream/s-1');

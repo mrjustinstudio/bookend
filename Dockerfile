@@ -38,5 +38,11 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request,sys; \
 sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:7990/api/system/health', timeout=4).status == 200 else 1)"
 
+# Reviewed (Semgrep missing-user): there is no USER line on purpose. The entrypoint gives
+# /data to PUID:PGID and drops to them before the server or any command runs
+# (backend/bookend/container.py), the way the *arr images do. It stays root only if
+# someone sets PUID=0 themselves.
+# nosemgrep: dockerfile.security.missing-user-entrypoint.missing-user-entrypoint
 ENTRYPOINT ["python", "-m", "bookend.container"]
+# nosemgrep: dockerfile.security.missing-user.missing-user
 CMD ["bookend"]

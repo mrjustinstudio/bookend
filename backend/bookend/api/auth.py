@@ -106,6 +106,8 @@ def login(
     try:
         row, token = signin.sign_in(db, username, body.password, device=body.device, **abs_args(request))
     except AbsAuthError:
+        # Reviewed: logs the address only, never the name or password typed.
+        # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure
         log.warning("Wrong user name or password from %s", ip)
         raise HTTPException(status_code=401, detail=tr("Wrong user name or password.")) from None
     except signin.NotSetUpError as e:

@@ -206,14 +206,14 @@ describe('the cards', () => {
   it('lets an admin set where BookLore is', async () => {
     const fetchMock = mockFetch({
       'GET /api/admin/move-over': { booklore_address: '' },
-      'PUT /api/admin/move-over': { booklore_address: 'http://192.168.1.20:6060' },
+      'PUT /api/admin/move-over': { booklore_address: 'http://booklore:6060' },
     });
     render(<MoveOverSettings />);
     const user = userEvent.setup();
     expect(await screen.findByText('Off')).toBeInTheDocument();
-    await user.type(screen.getByLabelText('BookLore address'), 'http://192.168.1.20:6060/');
+    await user.type(screen.getByLabelText('BookLore address'), 'http://booklore:6060/');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('On')).toBeInTheDocument();
-    expect(sent(fetchMock, 'PUT /api/admin/move-over')).toEqual({ address: 'http://192.168.1.20:6060/' });
+    expect(sent(fetchMock, 'PUT /api/admin/move-over')).toEqual({ address: 'http://booklore:6060/' });
   });
 });

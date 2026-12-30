@@ -39,6 +39,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..addresses import web_address
 from ..api.bounds import BIGGEST, LAST_MS
 from ..models import EbookBookmark, ImportRun, PersonalCollection, PersonalCollectionItem, Setting
 from ..words import keep, tr, tr_n
@@ -138,21 +139,10 @@ def clean_address(text: str | None) -> str:
     text = (text or "").strip().rstrip("/")
     if not text:
         return ""
-    try:
-        url = httpx.URL(text)
-    except httpx.InvalidURL:
-        url = None
-    if (
-        url is None
-        or url.scheme not in ("http", "https")
-        or not url.host
-        or url.userinfo
-        or url.query
-        or url.fragment
-        or _link_local(url.host)
-    ):
+    url = web_address(text)
+    if url is None or url.userinfo or url.query or url.fragment or _link_local(url.host):
         raise Problem(
-            tr("Type the address the way you open BookLore in a browser, like http://192.168.1.20:6060.")
+            tr("Type the address the way you open BookLore in a browser, like http://booklore:6060.")
         )
     return str(url)
 

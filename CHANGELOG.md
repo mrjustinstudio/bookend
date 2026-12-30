@@ -6,6 +6,62 @@ What changes in each version of Bookend's server and website. The format follows
 
 ## [Unreleased]
 
+## [0.10.0-beta.1] - 2026-12-30
+
+The second public beta, for the Docker image. Upgrading from 0.9.0 brings the database up to date
+by itself (to version 7), after a backup. The phone, Apple TV and Android Auto apps aren't public
+yet; what's new in them is listed at the end, under its own heading.
+
+### Security
+
+The first thirteen are problems Bookend's own checks found in 0.9.0. Updating to 0.10.0-beta.1 fixes
+them, with nothing to do afterwards. The rest are about how Bookend is built and checked.
+
+- Age ratings hold by address too: a profile can't open the cover, picture, cover search, problem
+  report, series, author page or comic collection of a title above its rating, or one hidden from
+  it, by typing its address. A collection or reading order shows only the titles it may see.
+- The Audiobookshelf admin, Kavita and Bindarr keys are kept with the address they were checked
+  against. If the server's address setting changes, Bookend sends the key nowhere and asks an admin
+  to enter it again (the Connections page says why). Keys saved before this are tied to the address
+  Bookend has when it first starts after the update.
+- The saved Navidrome password is only sent to the address and account it was typed for: changing
+  either asks for it again.
+- The ebook reader takes a book's own scripts and script links out as each page opens (on top of
+  the page's rules), and a link to another site opens on its own, http and https only.
+- No inline styles anywhere: pages may only use Bookend's own style files (the page rules no
+  longer allow `unsafe-inline`). The ebook reader moves a book's own style blocks and style
+  attributes out of its pages, and still shows them; the server's own pages (privacy, API docs,
+  "Bookend can't start") allow only their own style, by its hash.
+- Requests are limited to 1 MB (uploads keep their own limits: backups, covers, pictures), and a
+  small picture that would open huge is turned away before it's read.
+- A number too big for the database (2^63 or more, or a huge negative one) in an address or a request
+  is turned down (422) on every route instead of failing, and the BookLore move-over leaves such
+  numbers out.
+- A Basic sign-in header from a proxy no longer skips the check for changes sent from another site.
+- The BookLore address box refuses a cloud server's own settings address (169.254.169.254 and its
+  other spellings); home addresses still work.
+- Keys and one-time codes in addresses never reach the log, and Google Books problems are logged
+  without the address.
+- Every page and answer turns off browser features Bookend doesn't use (microphone, camera, location
+  and others, by Permissions-Policy), and pages load only Bookend's own files, which other sites
+  can't load (Cross-Origin-Embedder-Policy and Cross-Origin-Resource-Policy).
+- The image no longer carries pip, nor the old part of setuptools pip brings (CVE-2025-47273).
+- A key or address Bookend can't use gets words that say what's wrong, never a server error: a
+  key with a space or letters outside plain ASCII (the Kavita and Audiobookshelf admin key checks
+  crashed on these), an address in Navidrome's or BookLore's box that isn't http(s) with a host,
+  and a `BOOKEND_ABS_URL`, `BOOKEND_KAVITA_URL` or `BOOKEND_BINDARR_URL` setting that isn't one.
+- Each release's image is signed by GitHub (check it with `gh attestation verify`) and comes with a
+  parts list (SPDX SBOM) and its build record, attached to the image and on the release page.
+- Image tags: a beta gets `:beta`; a stable gets `:latest`, `:X.Y` and `:X` too. Image tags have
+  no "v" (`:1.0.0`), and an older fix never moves a tag a newer release holds.
+- Every GitHub Actions step is pinned to an exact version. A new quality check
+  (`.github/workflows/quality.yml`) runs secret scanning, Semgrep, Trivy, a check of who each route
+  answers, Schemathesis, ZAP, Playwright with axe, and Lighthouse on each push, each release and
+  weekly in the public repository, and when started by hand anywhere.
+- CodeQL reads the server's and the website's code weekly, and their packages are checked against
+  known problems weekly too (`.github/workflows/security.yml`), in the public repository.
+- Package updates for clean audits: minimatch 11.0.31 (in the website's build tools).
+
 ### Added
 
 - A light look for the website: Settings > Appearance offers System (the default, which follows
@@ -26,22 +82,22 @@ What changes in each version of Bookend's server and website. The format follows
 - System > Status shows admins the database's version and size, the last backup, what the server
   runs on, its data and log folders and the disk space left. Everyone's version is on My account >
   About.
-- Bookmarks with notes. In audiobooks (the website's player and the phone's player) they're
-  Audiobookshelf's own, so they sync with its apps; in ebooks (the reader, website and phone)
-  Bookend keeps them. The privacy policy says where each is kept.
+- Bookmarks with notes. In audiobooks (the player) they're Audiobookshelf's own, so they sync
+  with its apps; in ebooks (the reader) Bookend keeps them. The privacy policy says where each is kept.
 - Bookend can live under a path behind a reverse proxy (`https://example.com/bookend`): set
-  `BOOKEND_URL_BASE=/bookend`. The website's pages, files, reader and links follow it, and the
-  phone and TV apps take a server address with a path. Without it nothing changes.
+  `BOOKEND_URL_BASE=/bookend`. The website's pages, files, reader and links follow it. Without it
+  nothing changes.
 - Comics show two pages side by side when the screen is wide (Settings or the reader's gear:
   Pages at a time, Auto, One or Two). The cover and wide pages show alone; manga reads right to
   left across the pair.
 - Zoom in comics: pinch, double-tap the middle, Ctrl + mouse wheel, or + and - keys. Drag to move
-  about; Zoom out, a double tap or turning the page goes back. The phone app's comic reader has it too.
-- The demo server draws comic pages, so the comic reader can be tried there.
-- Music from Navidrome: albums, artists and playlists on the website, the phone, the Apple TV and
-  Android Auto. An admin connects Navidrome under Connections.
+  about; Zoom out, a double tap or turning the page goes back.
+- The demo server draws comic pages, so the comic reader can be tried there, and connects a
+  made-up Audiobookshelf admin key, so Users and Matching can be too.
+- Music from Navidrome: albums, artists and playlists. An admin connects Navidrome under
+  Connections.
 - Podcasts from Audiobookshelf's podcast libraries: shows, the newest episodes and each episode's
-  place, on the website, the phone, the Apple TV and Android Auto.
+  place.
 - What each person sees: admins choose, per profile, audiobooks, ebooks, comics, music and
   podcasts.
 - Age ratings: a highest rating per person, and the Ratings page for admins. Books above it don't
@@ -52,14 +108,12 @@ What changes in each version of Bookend's server and website. The format follows
 - A setup checklist after the first sign-in, connecting each app one at a time, with a "Setup not
   finished" reminder until it's done.
 - System > Updates: each release's notes inside Bookend.
-- Search runs as you type (after two letters and a short pause), on the website and the phone.
+- Search runs as you type (after two letters and a short pause).
 - Pages say why they can't show: loading shapes, "not allowed" and age-rating messages, and a Try
   again button when something didn't answer.
-- The phone app's More menu lists every admin page for admins, and "Open on the website" for what
-  the app can't do.
-- Bookend comes in English, Spanish, French, German and Portuguese (Brazil): the website, the
-  server's messages, and the phone, Apple TV and Android Auto apps. Each follows the browser's or
-  the device's language until the person picks one. TRANSLATING.md says how to help.
+- Bookend comes in English, Spanish, French, German and Portuguese (Brazil): the website and the
+  server's messages. It follows the browser's language until the person picks one.
+  TRANSLATING.md says how to help.
 - The account menu (the round badge at the top right) holds My account, Your devices, Link a TV,
   the theme (System, Light or Dark), Language, Keyboard shortcuts and Sign out, and works by keyboard. For
   admins it has Restart, which says how many people are playing something, waits for what's being
@@ -87,10 +141,9 @@ What changes in each version of Bookend's server and website. The format follows
   progress and audiobook bookmarks from Audiobookshelf) as JSON, or as CSV files in a zip
   (`GET /api/me/export`, `GET /api/me/export.zip`). Never a password or sign-in key. The privacy
   policy says so, and now also covers the move-over and the language you pick.
-- A language for each person, saved with their account, so every device they sign in on speaks
-  it: Language in the website's account menu, or More > Language on the phone, and the Apple TV
-  and Android Auto follow (the few car buttons Android draws itself follow the phone). Until someone picks one, each device
-  follows its own language, as before; an upgrade picks nobody's. Other apps can set it with
+- A language for each person, saved with their account, so every browser they sign in on speaks
+  it: Language in the website's account menu. Until someone picks one, the browser's language is
+  used, as before; an upgrade picks nobody's. Other apps can set it with
   `PUT /api/me/language`. (Database version 7.)
 
 ### Changed
@@ -101,17 +154,13 @@ What changes in each version of Bookend's server and website. The format follows
 - Before every database upgrade Bookend makes a backup first. A database from a newer Bookend gets
   a page that explains it, instead of only a log line. The database is now version 7; older ones
   are brought up to date by themselves.
-- Bookend asks "are you sure?" in its own dialog, never the browser's or the phone's pop-up.
+- Bookend asks "are you sure?" in its own dialog, never the browser's pop-up.
 - The admins' Reports page is now called Problems, as in Bookend's other apps (`/reports` still
   opens it). "Report a problem" on a book's page stays as it is.
-- Icons are Lucide's, on the website and the phone, in place of the hand-drawn ones.
+- Icons are Lucide's, in place of the hand-drawn ones.
 - One tab style (pills) on Library, Comics and Music, and a book's buttons in one row with a "…"
   menu for the rest.
-- Light mode is a grey page with white cards, on the website and the phone. Main buttons on the
-  phone and the Apple TV have the website's colours.
-- The phone and Apple TV apps ask for nothing but the iPhone's home-network question (only when the
-  server is on your home network), in the phone's language. There's no Face ID text, and the
-  Android app lists no microphone, camera, storage, fingerprint or "display over other apps" right.
+- Light mode is a grey page with white cards.
 - On stopping (`docker stop` or Restart), requests under way get up to 8 seconds to finish, so a
   long audio stream can't hold it up.
 - The health check (`/api/system/health`) fails with status 503 when Bookend can't reach its
@@ -119,8 +168,6 @@ What changes in each version of Bookend's server and website. The format follows
   System > Status shows admins whether the database and every connection work: Audiobookshelf,
   Kavita, Bindarr and Navidrome (checked as the page opens), Google Books (its last check) and mail
   (set up or not).
-- In the phone apps, Settings leaves out "Next and previous on headphones": the apps' audio player
-  can't change chapter from the lock screen or car, so it says so instead.
 - The website honours "reduce motion": placeholders stop pulsing and nothing slides or fades.
 - Dark: box and quiet-button outlines and the faintest notes are a little brighter, so they meet
   WCAG AA; the count badges and the Delete buttons have darker words or a darker red.
@@ -135,54 +182,43 @@ What changes in each version of Bookend's server and website. The format follows
 - Every page has one main area and one main heading, with headings going down one level at a time,
   the sign-in page included. The readers and the player name the book for screen readers and in
   the tab's title.
+- Links inside sentences are underlined, not only coloured (on My account, Connections, Set up
+  Bookend and Send to Kindle).
+
+### Fixed
+
+- A server running a beta (like this one) is told when its full release is out, on System >
+  Updates. Betas themselves are still never offered.
 - Spanish, French and Portuguese: the move-over summary counts finished books properly
   ("1 marcado como concluído", not "1 marcados").
 - The Music page has its main heading (and its tab says "Music · Bookend"), and an album with one
   song says "1 song", not "1 songs".
-- Links inside sentences are underlined, not only coloured (on My account, Connections, Set up
-  Bookend and Send to Kindle).
+- Book, comic, collection, album and podcast cards, and an album's songs, are named by the words
+  they show (title first, then author), so someone using voice control can say what they see.
+  The browser tab of an album or show with the Explicit mark no longer ends in "E".
 
-### Security
+### In the phone, Apple TV and Android Auto apps (not public yet)
 
-- Package updates for clean audits: node-forge 1.6.0 (phone and Apple TV), minimatch 11.0.31
-  (website and Apple TV), css-what 8.1.0 and domutils 4.1.2 (phone).
-- Each release's image is signed by GitHub (check it with `gh attestation verify`) and comes with a
-  parts list (SPDX SBOM) and its build record, attached to the image and on the release page.
-- Image tags: a beta gets `:beta`; a stable gets `:latest`, `:X.Y` and `:X` too. Image tags have
-  no "v" (`:1.0.0`), and an older fix never moves a tag a newer release holds.
-- Age ratings hold by address too: a profile can't open the cover, picture, cover search, problem
-  report, series, author page or comic collection of a title above its rating, or one hidden from
-  it, by typing its address. A collection or reading order shows only the titles it may see.
-- The ebook reader takes a book's own scripts and script links out as each page opens (on top of
-  the page's rules), and a link to another site opens on its own, http and https only.
-- Requests are limited to 1 MB (uploads keep their own limits: backups, covers, pictures), and a
-  small picture that would open huge is turned away before it's read.
-- Keys and one-time codes in addresses never reach the log, and Google Books problems are logged
-  without the address.
-- A Basic sign-in header from a proxy no longer skips the check for changes sent from another site.
-- The BookLore address box refuses a cloud server's own settings address (169.254.169.254 and its
-  other spellings); home addresses still work.
-- The saved Navidrome password is only sent to the address and account it was typed for: changing
-  either asks for it again.
-- A number too big for the database (2^63 or more, or a huge negative one) in an address or a request
-  is turned down (422) on every route instead of failing, and the BookLore move-over leaves such
-  numbers out.
-- The image no longer carries pip, nor the old part of setuptools pip brings (CVE-2025-47273).
-- Every page and answer turns off browser features Bookend doesn't use (microphone, camera, location
-  and others, by Permissions-Policy), and pages load only Bookend's own files, which other sites
-  can't load (Cross-Origin-Embedder-Policy and Cross-Origin-Resource-Policy).
-- Every GitHub Actions step is pinned to an exact version. A new quality check
-  (`.github/workflows/quality.yml`) runs secret scanning, Semgrep, Trivy, a check of who each route
-  answers, Schemathesis, ZAP, Playwright with axe, and Lighthouse on each push, each release and
-  weekly in the public repository, and when started by hand anywhere.
-- No inline styles anywhere: pages may only use Bookend's own style files (the page rules no
-  longer allow `unsafe-inline`). The ebook reader moves a book's own style blocks and style
-  attributes out of its pages, and still shows them; the server's own pages (privacy, API docs,
-  "Bookend can't start") allow only their own style, by its hash.
-- The Audiobookshelf admin, Kavita and Bindarr keys are kept with the address they were checked
-  against. If the server's address setting changes, Bookend sends the key nowhere and asks an admin
-  to enter it again (the Connections page says why). Keys saved before this are tied to the address
-  Bookend has when it first starts after the update.
+These apps are still in testing and aren't published, so nothing above needs them. When they come
+out, they'll have:
+
+- Music from Navidrome and podcasts, on the phone, the Apple TV and Android Auto.
+- Bookmarks with notes in the phone's player and reader, zoom in the phone's comic reader, and
+  search as you type.
+- The five languages. The language saved on the account (More > Language on the phone) is used
+  on the Apple TV and in the car too, and the few car buttons Android draws itself follow the
+  phone.
+- A server address with a path, for a Bookend under `BOOKEND_URL_BASE`.
+- For admins, the More menu lists every admin page, and "Open on the website" for what the app
+  can't do.
+- Lucide's icons, light mode, and main buttons in the website's colours.
+- They ask for nothing but the iPhone's home-network question (only when the server is on your home
+  network), in the phone's language. There's no Face ID text, and the Android app lists no
+  microphone, camera, storage, fingerprint or "display over other apps" right.
+- Settings leaves out "Next and previous on headphones": the apps' audio player can't change
+  chapter from the lock screen or car, so it says so instead.
+- Package updates for clean audits: node-forge 1.6.0, minimatch 11.0.31, css-what 8.1.0 and
+  domutils 4.1.2.
 
 ## [0.9.0] - 2026-12-27
 
@@ -230,5 +266,6 @@ people's servers.
   films need no server change.
 - The version shown in the app comes from the package, never a second copy.
 
-[Unreleased]: https://github.com/mrjustinstudio/bookend/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/mrjustinstudio/bookend/compare/v0.10.0-beta.1...HEAD
+[0.10.0-beta.1]: https://github.com/mrjustinstudio/bookend/releases/tag/v0.10.0-beta.1
 [0.9.0]: https://github.com/mrjustinstudio/bookend/releases/tag/v0.9.0

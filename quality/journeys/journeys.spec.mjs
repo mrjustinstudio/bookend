@@ -134,7 +134,7 @@ test.describe('Robin, the admin', () => {
   test('a song plays', async ({ page }) => {
     await page.goto('/music');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Music');
-    await expect(page.getByRole('link', { name: /^Night Garden, / }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Night Garden / }).first()).toBeVisible();
     await checkA11y(page, 'Music');
     await page.goto('/music/album/al-1');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Night Garden');
@@ -151,14 +151,25 @@ test.describe('Robin, the admin', () => {
     await checkA11y(page, 'a comic series');
     await page.getByRole('link', { name: /^#1: The Beginning/ }).click();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('The Lamplighters – #1: The Beginning');
-    // It opens where the last run left off.
-    const where = page.getByText(/^Page \d+ of 28$/);
+    // It opens where the last run left off. A wide screen shows two pages side by side
+    // ("Pages 2–3 of 28"), with the cover and wide pages alone; a phone shows one ("Page 4 of 28").
+    const where = page.getByText(/^Pages? \d+(–\d+)? of 28$/);
     await expect(where).toHaveCount(1);
-    const first = Number((await where.textContent()).match(/\d+/)[0]);
-    await expect(page.getByRole('img', { name: `Page ${first}`, exact: true })).toBeVisible();
+    const [, a, b] = (await where.textContent()).match(/^Pages? (\d+)(?:–(\d+))? of 28$/);
+    const from = Number(a);
+    const to = Number(b || a);
+    for (let n = from; n <= to; n += 1) {
+      await expect(page.getByRole('img', { name: `Page ${n}`, exact: true })).toBeVisible();
+    }
     await checkA11y(page, 'the comic reader');
-    await page.keyboard.press('ArrowRight');
-    await expect(where).toHaveText(`Page ${first + 1} of 28`);
+    // The next turn starts on the page after the last one shown (back from the last page).
+    if (to < 28) {
+      await page.keyboard.press('ArrowRight');
+      await expect(where).toHaveText(new RegExp(`^Pages? ${to + 1}(–${to + 2})? of 28$`));
+    } else {
+      await page.keyboard.press('ArrowLeft');
+      await expect(where).toHaveText(new RegExp(`^Pages? (\\d+–)?${from - 1} of 28$`));
+    }
   });
 
   test("an ebook's own scripts never run in the reader, its own styles show, and its outside link opens on its own", async ({ page }) => {

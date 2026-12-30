@@ -14,10 +14,10 @@ import hashlib
 import secrets
 from collections.abc import Iterator
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx
 
+from ..addresses import web_address
 from ..words import tr
 
 API_VERSION = "1.16.1"
@@ -39,10 +39,10 @@ def clean_url(url: str) -> str:
     """The address as typed, checked: http or https, no query, no slash at
     the end. ValueError when it isn't an address."""
     url = (url or "").strip().rstrip("/")
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.netloc:
+    parts = web_address(url)
+    if parts is None:
         raise ValueError(tr("Type Navidrome's whole address, starting with http:// or https://."))
-    if parts.query or parts.fragment or parts.username or parts.password:
+    if parts.query or parts.fragment or parts.userinfo:
         raise ValueError(
             tr("Type just Navidrome's address, with nothing after a ? or #, and no password in it.")
         )
@@ -67,6 +67,10 @@ class Navidrome:
 
     def _signed(self, params: dict) -> dict:
         salt = secrets.token_hex(8)
+        # Reviewed: Subsonic's own sign-in scheme (md5 of the password and a fresh salt), the
+        # only one Navidrome's Subsonic API takes. Nothing is kept as this md5, and each request
+        # gets a new salt.
+        # nosemgrep: python.lang.security.insecure-hash-algorithms-md5.insecure-hash-algorithm-md5, python.lang.security.audit.md5-used-as-password.md5-used-as-password
         token = hashlib.md5((self._password + salt).encode()).hexdigest()  # noqa: S324 - Subsonic's own scheme
         return {
             **{k: v for k, v in params.items() if v is not None},

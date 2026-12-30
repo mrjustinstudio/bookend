@@ -151,13 +151,13 @@ describe('the Podcasts section', () => {
     expect(within(going).getByRole('button', { name: 'Carry on Stars' })).toBeInTheDocument();
     const latest = screen.getByRole('region', { name: 'Latest episodes' });
     expect(within(latest).getAllByText('New')).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'Science Hour, Sam Lee, 1 new' })).toHaveAttribute('href', '/podcasts/show/pod-1');
-    expect(screen.getByText('1 new')).toBeInTheDocument();
-    expect(screen.getAllByLabelText('Explicit')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Science Hour Sam Lee 1 new' })).toHaveAttribute('href', '/podcasts/show/pod-1');
+    expect(screen.getByText('1 new', { selector: '[aria-hidden="true"]' })).toBeInTheDocument();
+    expect(screen.getAllByTitle('Explicit')).toHaveLength(1);
     const user = userEvent.setup();
     await user.type(screen.getByRole('searchbox', { name: 'Find a podcast' }), 'late');
-    expect(screen.queryByRole('link', { name: /Science Hour, Sam Lee/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Late Night Talk, Pat Jones' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Science Hour Sam Lee/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Late Night Talk Explicit Pat Jones' })).toBeInTheDocument();
   });
 
   it('says so when Audiobookshelf has no podcasts for them', async () => {

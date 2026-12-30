@@ -43,8 +43,10 @@ export function Cover({ src, title, width = 400, className = '' }) {
         className={`aspect-square w-full rounded-md bg-zinc-800 object-contain ${className}`} />
     );
   }
+  // Hidden from screen readers like the picture it stands for (alt=""): the title is always
+  // written beside it, and a card's name is the words it shows.
   return (
-    <div className={`flex aspect-square w-full items-center justify-center rounded-md bg-zinc-800 p-2 text-center text-xs text-zinc-400 ${className}`}>
+    <div aria-hidden="true" className={`flex aspect-square w-full items-center justify-center rounded-md bg-zinc-800 p-2 text-center text-xs text-zinc-400 ${className}`}>
       {title}
     </div>
   );
@@ -63,16 +65,19 @@ export function ProgressBar({ progress }) {
 
 export default function BookCard({ book }) {
   const kinds = formatLabels(book.formats);
-  // The icons are pictures; their names are read out with the title.
-  const name = kinds.length ? `${book.title} (${kinds.join(', ')})` : book.title;
+  // Named by the words it shows (title, then author), so someone using voice control can say
+  // them. The format icons are pictures: their names are read out after the title.
   return (
-    <Link to={cardPath(book)} className="group block space-y-1" aria-label={name}>
+    <Link to={cardPath(book)} className="group block space-y-1">
       <div className="relative">
         <Cover src={book.cover} title={book.title} />
         <FormatIcons formats={book.formats} />
       </div>
       <ProgressBar progress={book.progress} />
-      <p className="line-clamp-2 text-sm font-medium group-hover:text-sky-400">{book.title}</p>
+      <p className="line-clamp-2 text-sm font-medium group-hover:text-sky-400">
+        {book.title}
+        {kinds.length > 0 && <span className="sr-only"> ({kinds.join(', ')})</span>}
+      </p>
       {book.author && <p className="line-clamp-1 text-xs text-zinc-400">{book.author}</p>}
     </Link>
   );

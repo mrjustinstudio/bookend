@@ -115,9 +115,38 @@ def test_versions_compare_as_numbers():
     assert updates.parse("v1.2.3") == (1, 2, 3) and updates.parse("1.2") is None
 
 
-def test_updates_lists_each_release_with_its_notes(app, root, kid):
-    from bookend import __version__
+def test_a_beta_hears_of_the_release_it_leads_to():
+    # Someone on 0.10.0-beta.1 is told about 0.10.0 and anything newer, never about an older
+    # release or another beta.
+    assert updates.is_newer("v0.10.0", "0.10.0-beta.1")
+    assert updates.is_newer("0.11.0", "0.10.0-beta.1")
+    assert not updates.is_newer("0.9.0", "0.10.0-beta.1")
+    assert not updates.is_newer("0.10.0-beta.2", "0.10.0-beta.1")
+    assert not updates.is_newer("0.10.0", "0.10.0")
+    assert not updates.is_newer("0.10.0", "0.0.0+unknown")
 
+
+def test_the_version_is_spelled_as_the_release_tag_is():
+    # Installed, Python spells a pre-release 0.10.0b1; Bookend shows and compares 0.10.0-beta.1.
+    import tomllib
+    from pathlib import Path
+
+    import bookend
+
+    assert bookend.semver("0.10.0b1") == "0.10.0-beta.1"
+    assert bookend.semver("1.0.0rc2") == "1.0.0-rc.2"
+    assert bookend.semver("1.0.0a3") == "1.0.0-alpha.3"
+    assert bookend.semver("1.0.0") == "1.0.0"
+    project = tomllib.loads(
+        (Path(bookend.__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    assert bookend.__version__ == project["project"]["version"]
+
+
+def test_updates_lists_each_release_with_its_notes(app, root, kid, monkeypatch):
+    # As a server running a full release; a beta's own release is a pre-release, never kept.
+    __version__ = "1.4.0"
+    monkeypatch.setattr(updates, "__version__", __version__)
     github(
         app,
         [

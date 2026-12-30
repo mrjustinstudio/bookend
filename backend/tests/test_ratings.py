@@ -291,7 +291,7 @@ def test_google_books_rates_books_once_its_key_is_added(root, kid, abs_server, m
     def google(request: httpx.Request) -> httpx.Response:
         params = dict(request.url.params)
         asked.append(params)
-        if params.get("key") != "google key 123":
+        if params.get("key") != "google-key-123":
             return httpx.Response(400, json={"error": {"message": "API key not valid."}})
         if "Armada" in params["q"]:
             info = {"title": "Armada", "authors": ["Ernest Cline"], "maturityRating": "MATURE"}
@@ -299,9 +299,9 @@ def test_google_books_rates_books_once_its_key_is_added(root, kid, abs_server, m
         return httpx.Response(200, json={"totalItems": 0})
 
     monkeypatch.setattr(rating_lookups, "google_transport", httpx.MockTransport(google))
-    r = root.put("/api/admin/connections/google_books", json={"key": "wrong key 99"})
+    r = root.put("/api/admin/connections/google_books", json={"key": "wrong-key-99"})
     assert r.status_code == 422 and "turned this key down" in r.json()["detail"]
-    r = root.put("/api/admin/connections/google_books", json={"key": "google key 123"})
+    r = root.put("/api/admin/connections/google_books", json={"key": "google-key-123"})
     assert r.status_code == 200 and r.json()["google_books"]["ok"] is True
     assert root.get("/api/admin/ratings/standards").json()["google_connected"] is True
     admin_key(root, abs_server)
@@ -320,7 +320,7 @@ def test_google_books_rates_books_once_its_key_is_added(root, kid, abs_server, m
     show_unrated(root, books=True)
     assert titles(kid.get(f"/api/libraries/{AUDIO}/items").json()["items"]) == {"Project Hail Mary"}
     # The key never reaches the person's browser.
-    assert "google key 123" not in root.get("/api/admin/connections").text
+    assert "google-key-123" not in root.get("/api/admin/connections").text
 
 
 def test_a_reading_order_above_the_rating_says_so(root, kid, kavita_server):

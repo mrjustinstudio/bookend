@@ -53,9 +53,9 @@ describe('Collections', () => {
       'GET /api/collections/mine/9': { id: '9', name: 'Bedtime', description: '', count: 0, kind: 'mine', items: [] },
     });
     renderAt('/collections');
-    expect(await screen.findByRole('link', { name: 'Rama, 2 books' })).toHaveAttribute('href', '/collections/shared/col-1');
+    expect(await screen.findByRole('link', { name: 'Rama 2 books Automatic' })).toHaveAttribute('href', '/collections/shared/col-1');
     expect(screen.getByText('Automatic')).toBeInTheDocument();
-    expect(await screen.findByRole('link', { name: 'Space Comics, 2 books' })).toHaveAttribute('href', '/collections/comics/5');
+    expect(await screen.findByRole('link', { name: 'Space Comics 2 books' })).toHaveAttribute('href', '/collections/comics/5');
     expect(screen.getByRole('link', { name: 'Automatic collections' })).toBeInTheDocument();
     const user = userEvent.setup();
     await user.type(screen.getByLabelText('New collection'), 'Bedtime');

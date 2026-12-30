@@ -29,16 +29,19 @@ const songCount = (n) => tp(n, '{n} song', '{n} songs');
 export function Explicit({ value }) {
   if (value !== 'explicit') return null;
   return (
-    <span title={t('Explicit')} aria-label={t('Explicit')}
-      className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-zinc-700 px-1 align-middle text-[10px] font-semibold text-zinc-100">
-      E
-    </span>
+    <>
+      <span title={t('Explicit')} aria-hidden="true"
+        className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-zinc-700 px-1 align-middle text-[10px] font-semibold text-zinc-100">
+        E
+      </span>
+      <span className="sr-only"> {t('Explicit')}</span>
+    </>
   );
 }
 
 export function AlbumCard({ album }) {
   return (
-    <Link to={`/music/album/${album.id}`} className="group block space-y-1" aria-label={`${album.name}, ${album.artist}`}>
+    <Link to={`/music/album/${album.id}`} className="group block space-y-1">
       <Cover src={album.cover} title={album.name} width={400} />
       <p className="line-clamp-2 text-sm font-medium group-hover:text-sky-400">
         {album.name}<Explicit value={album.explicit} />
@@ -82,15 +85,18 @@ export function SongList({ songs, list, showAlbum = false }) {
       {songs.map((s, i) => (
         <li key={`${s.id}-${i}`}>
           <button type="button" onClick={() => player.startMusic({ ...list, songs }, { index: i })}
-            aria-current={i === current ? 'true' : undefined} aria-label={t('Play {title}', { title: s.title })}
+            aria-current={i === current ? 'true' : undefined}
             className={`flex min-h-11 w-full items-center gap-3 px-3 py-1.5 text-left hover:bg-zinc-800 ${i === current ? 'text-sky-400' : ''}`}>
-            <span className="w-6 shrink-0 text-right text-xs text-zinc-500">{showAlbum ? i + 1 : s.track || i + 1}</span>
+            {/* Named "Play" and the words it shows; the list already says each song's place in it.
+                The {' '} keep the words apart in that name and take no room on the screen. */}
+            <span className="w-6 shrink-0 text-right text-xs text-zinc-500" aria-hidden="true">{showAlbum ? i + 1 : s.track || i + 1}</span>
+            <span className="sr-only">{t('Play')} </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{s.title}<Explicit value={s.explicit} /></span>
+              <span className="block truncate">{s.title}<Explicit value={s.explicit} /></span>{' '}
               <span className="block truncate text-xs text-zinc-400">
                 {showAlbum ? `${s.artist}${s.album ? ` · ${s.album}` : ''}` : s.artist}
               </span>
-            </span>
+            </span>{' '}
             <span className="shrink-0 text-xs text-zinc-500">{formatClock(s.duration)}</span>
           </button>
         </li>
@@ -300,7 +306,7 @@ export function MusicAlbum() {
       <div className="flex flex-col gap-4 sm:flex-row">
         <div className="w-48 shrink-0"><Cover src={album.cover} title={album.name} width={600} /></div>
         <div className="space-y-2">
-          <h1 className="text-2xl font-semibold">{album.name}<Explicit value={album.explicit} /></h1>
+          <h1 className="text-2xl font-semibold" data-title={album.name}>{album.name}<Explicit value={album.explicit} /></h1>
           {album.artist_id
             ? <Link className="text-sky-400 hover:underline" to={`/music/artist/${album.artist_id}`}>{album.artist}</Link>
             : <p>{album.artist}</p>}

@@ -34,6 +34,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from ..addresses import web_address
 from ..config import settings
 from ..models import Connection
 from ..words import keep, tr
@@ -163,10 +164,36 @@ CHECKS: dict[str, Callable[[str, Any], str]] = {
 }
 
 
+# The setting each key's address comes from (Google Books has one fixed address).
+SETTINGS = {ABS_ADMIN: "BOOKEND_ABS_URL", KAVITA: "BOOKEND_KAVITA_URL", BINDARR: "BOOKEND_BINDARR_URL"}
+
+
+def _plain(key: str) -> bool:
+    """Only plain letters, numbers and signs, with no spaces: what every key here is. Anything
+    else couldn't be sent in a request's headers."""
+    return bool(key) and all(33 <= ord(c) <= 126 for c in key)
+
+
 def _check(kind: str, key: str, transport: Any) -> str:
     check = CHECKS.get(kind)
     if check is None:
         raise KeyProblem(tr("Bookend can't check the {name} yet.", name=tr(NAMES[kind])))
+    if not _plain(key):
+        raise KeyProblem(
+            tr(
+                "That doesn't look like a key: keys have only plain letters, numbers and signs, with no"
+                " spaces. Copy it again."
+            )
+        )
+    where = address(kind)
+    if kind in SETTINGS and where and web_address(where) is None:
+        raise KeyProblem(
+            tr(
+                "Bookend's {setting} setting isn't a web address (it should start with http:// or"
+                " https://). Fix it, then start Bookend again.",
+                setting=SETTINGS[kind],
+            )
+        )
     return check(key, transport)
 
 

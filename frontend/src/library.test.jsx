@@ -66,7 +66,7 @@ describe('Home', () => {
     expect(await screen.findByText('Continue Listening')).toBeInTheDocument();
     expect(screen.getByText('Audiobooks')).toBeInTheDocument();
     expect(screen.queryByText('eBooks')).not.toBeInTheDocument(); // nothing to show there
-    const link = screen.getByRole('link', { name: 'Project Hail Mary' });
+    const link = screen.getByRole('link', { name: 'Project Hail Mary Andy Weir' });
     expect(link).toHaveAttribute('href', '/book/item-phm');
     expect(link.querySelector('img')).toHaveAttribute('src', '/api/items/item-phm/cover?v=1&width=400');
   });
@@ -83,7 +83,7 @@ describe('Home', () => {
     renderAt('/');
     expect(await screen.findByRole('heading', { name: 'Magazines' })).toBeInTheDocument();
     const cards = screen.getAllByRole('link').filter((l) => l.getAttribute('href').startsWith('/comics/series/'));
-    expect(cards.map((l) => l.getAttribute('aria-label'))).toEqual(['Wired', 'Annual Digest']);
+    expect(cards.map((l) => l.querySelector('p').textContent)).toEqual(['Wired', 'Annual Digest']);
     expect(screen.getByText(/^New issue Jun 2$/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'See all' })).toHaveAttribute('href', '/comics/4');
   });
@@ -116,7 +116,7 @@ describe('Library', () => {
       [`GET /api${itemsPath(ALL, { page: 0, order: 'title', show: 'all' })}`]: { total: 2, page: 0, limit: 48, items: [both, saga] },
     });
     renderAt('/library');
-    const link = await screen.findByRole('link', { name: 'Project Hail Mary (Audiobook, Ebook)' });
+    const link = await screen.findByRole('link', { name: 'Project Hail Mary (Audiobook, Ebook) Andy Weir' });
     expect(link).toHaveAttribute('href', '/book/item-phm');
     expect(link.querySelectorAll('[data-testid="formats"] svg')).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Saga (Comic)' })).toHaveAttribute('href', '/comics/series/7');
@@ -134,11 +134,11 @@ describe('Library', () => {
       [`GET /api${second}`]: { total: 2, page: 1, limit: 48, items: [phm] },
     });
     renderAt('/library/lib-audio');
-    expect(await screen.findByRole('link', { name: 'Armada' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Armada Ernest Cline' })).toBeInTheDocument();
     expect(screen.getByText('2 books')).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Show more' }));
-    expect(await screen.findByRole('link', { name: 'Project Hail Mary' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Project Hail Mary Andy Weir' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
   });
 
@@ -150,7 +150,7 @@ describe('Library', () => {
       [`GET /api${itemsPath('lib-ebooks', { page: 0, order: 'added', show: 'finished' })}`]: { total: 0, page: 0, limit: 48, items: [] },
     });
     renderAt('/library/lib-ebooks');
-    await screen.findByRole('link', { name: 'Armada' });
+    await screen.findByRole('link', { name: 'Armada Ernest Cline' });
     const user = userEvent.setup();
     await user.selectOptions(screen.getByLabelText('Sort by'), 'added');
     await user.selectOptions(screen.getByLabelText('Show'), 'finished');
@@ -246,7 +246,7 @@ describe('Book page', () => {
     expect(screen.getByRole('button', { name: 'Less' })).toHaveAttribute('aria-expanded', 'true');
     // More by the author.
     expect(await screen.findByRole('heading', { name: 'More by Andy Weir' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Artemis' })).toHaveAttribute('href', '/book/item-artemis');
+    expect(screen.getByRole('link', { name: 'Artemis Andy Weir' })).toHaveAttribute('href', '/book/item-artemis');
   });
 
   it('works without the rows of more books', async () => {
@@ -310,8 +310,8 @@ describe('Search', () => {
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText('Search'), 'rama');
     await user.click(screen.getByRole('button', { name: 'Search' }));
-    expect(await screen.findByRole('link', { name: 'Rendezvous with Rama' })).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Armada' })).toHaveLength(1);
+    expect(await screen.findByRole('link', { name: 'Rendezvous with Rama Andy Weir' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Armada Ernest Cline' })).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Arthur C. Clarke' })).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'Rama' })).toHaveAttribute('href', '/series/lib-ebooks/s1');
   });

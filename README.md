@@ -6,7 +6,7 @@ ebooks) and [Kavita](https://www.kavitareader.com/) (comics), and everyone signs
 Audiobookshelf account. Phone apps (iPhone and Android) and an Apple TV app are in testing; they
 join this repository when they're released.
 
-**Status: beta (0.9).** It runs every day on its first home server, but it's new to everyone
+**Status: beta (0.10).** It runs every day on its first home server, but it's new to everyone
 else's. Please [open an issue](https://github.com/mrjustinstudio/bookend/issues) when something
 doesn't work.
 
@@ -24,14 +24,19 @@ Reading shelves of audiobook and ebook covers](docs/images/home.png)
 - **Your own covers**, a shared gallery of pictures, and **Report a problem** for anyone.
 - **Automatic matching** and chapters from Audible through Audiobookshelf, and descriptions from
   Open Library for books that have none.
-- **Send to Kindle**, **Link a TV** with a code, and every admin page under More (or the whole website in the phone's browser).
+- **Send to Kindle**, **Link a TV** with a code, and the whole website in the phone's browser.
 - **Keyboard shortcuts** (`/` or Ctrl/⌘ K for Search, `?` lists them all), and for admins a
   **Restart** in the account menu that reloads the page when Bookend is back.
 - **Move over from BookLore or Grimmory**: everyone's shelves, finished books, places and
   bookmarks (comics in Kavita too), shown first, backed up, and undoable.
-- **Five languages** on the website and in the phone, Apple TV and car apps (English, Deutsch,
-  Español, Français, Português (Brasil)), picked once per account under Language in the account
-  menu (More > Language on the phone), or each browser's and device's own.
+- **Music and podcasts**: albums, artists and playlists from your own
+  [Navidrome](https://www.navidrome.org/), and podcasts from Audiobookshelf, with the newest
+  episodes first. Manga and magazines get their own page order and shelf.
+- **Each profile its own**: admins choose what each person sees (audiobooks, ebooks, comics, music,
+  podcasts) and a highest age rating, held on every page and address.
+- **Five languages** (English, Deutsch, Español, Français, Português (Brasil)), picked once per
+  account under Language in the account menu, or each browser's own. The phone, Apple TV and car
+  apps will have them too.
 
 ## Install with Docker
 

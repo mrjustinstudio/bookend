@@ -357,8 +357,51 @@ def test_tests_and_releases_run_on_the_same_runner_and_node():
     # A release must never meet a machine the tests didn't: one runner and one exact Node
     # everywhere, apart from test.yml's frontend-newest job, which runs on the newest runner
     # and Node 26 on purpose, so a newer machine shows up there first.
+    # Read as YAML, job by job: the same in the private repository and the public one, which
+    # has fewer jobs.
+    import yaml
+
     flows = TOP / ".github" / "workflows"
     runners, nodes = set(), set()
     for name in ("test.yml", "release.yml"):
-        text = (flows / name).read_text(encoding="utf-8")
+        jobs = yaml.safe_load((flows / name).read_text(encoding="utf-8"))["jobs"]
         if name == "test.yml":
+            newest = jobs.pop("frontend-newest")
+            assert newest["runs-on"] == "ubuntu-latest"
+            assert any((step.get("with") or {}).get("check-latest") is True for step in newest["steps"])
+        for job in jobs.values():
+            if "uses" in job:
+                continue  # release.yml runs test.yml itself, checked above
+            runners.add(job["runs-on"])
+            nodes |= {
+                str(w["node-version"])
+                for w in (s.get("with") or {} for s in job["steps"])
+                if "node-version" in w
+            }
+    assert runners == {"ubuntu-24.04"}
+    assert len(nodes) == 1 and re.fullmatch(r"\d+\.\d+\.\d+", next(iter(nodes))), nodes
+
+
+def test_every_github_action_is_pinned_and_checks_run_by_themselves_only_in_public():
+    # Every step's action is pinned to a full commit id, with its version in a comment, so a
+    # moved tag can't change what runs. The quality and security checks run by themselves only
+    # in the public repository (the private one is short of Actions minutes), and by hand
+    # anywhere: every job says so in its `if:`.
+    import yaml
+
+    flows = TOP / ".github" / "workflows"
+    names = sorted(p.name for p in flows.glob("*.yml"))
+    assert {"quality.yml", "release.yml", "security.yml", "test.yml"} <= set(names)
+    for name in names:
+        text = (flows / name).read_text(encoding="utf-8")
+        for line in re.findall(r"uses: (\S+.*)", text):
+            if line.startswith("./"):
+                continue
+            assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d[\w.-]*", line), (name, line)
+    for name in ("quality.yml", "security.yml"):
+        jobs = yaml.safe_load((flows / name).read_text(encoding="utf-8"))["jobs"]
+        assert jobs, name
+        for job, spec in jobs.items():
+            rule = " ".join(str(spec.get("if", "")).split())
+            assert "github.repository == 'mrjustinstudio/bookend'" in rule, (name, job)
+            assert "github.event_name == 'workflow_dispatch'" in rule, (name, job)

@@ -19,10 +19,13 @@ const newCount = (n) => tp(n, '{n} new', '{n} new');
 export function ExplicitMark({ on }) {
   if (!on) return null;
   return (
-    <span title={t('Explicit')} aria-label={t('Explicit')}
-      className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-zinc-700 px-1 align-middle text-[10px] font-semibold text-zinc-100">
-      E
-    </span>
+    <>
+      <span title={t('Explicit')} aria-hidden="true"
+        className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-sm bg-zinc-700 px-1 align-middle text-[10px] font-semibold text-zinc-100">
+        E
+      </span>
+      <span className="sr-only"> {t('Explicit')}</span>
+    </>
   );
 }
 
@@ -45,16 +48,14 @@ export function episodeLine(e) {
 }
 
 function ShowCard({ show }) {
-  const parts = [show.title];
-  if (show.author) parts.push(show.author);
-  if (show.new) parts.push(newCount(show.new));
-  const label = parts.join(', ');
+  // Named by the words it shows: title, author, then how many are new (the badge on the
+  // picture, read out last).
   return (
-    <Link to={`/podcasts/show/${show.id}`} className="group block space-y-1" aria-label={label}>
+    <Link to={`/podcasts/show/${show.id}`} className="group block space-y-1">
       <div className="relative">
         <Cover src={show.cover} title={show.title} width={400} />
         {show.new > 0 && (
-          <span className="absolute right-1.5 top-1.5 rounded-full bg-sky-700 px-2 py-0.5 text-xs font-semibold text-white shadow">
+          <span className="absolute right-1.5 top-1.5 rounded-full bg-sky-700 px-2 py-0.5 text-xs font-semibold text-white shadow" aria-hidden="true">
             {newCount(show.new)}
           </span>
         )}
@@ -63,6 +64,7 @@ function ShowCard({ show }) {
         {show.title}<ExplicitMark on={show.explicit} />
       </p>
       {show.author && <p className="line-clamp-1 text-xs text-zinc-400">{show.author}</p>}
+      {show.new > 0 && <span className="sr-only">{newCount(show.new)}</span>}
     </Link>
   );
 }
@@ -249,7 +251,7 @@ export function PodcastShow() {
       <div className="flex flex-col gap-4 sm:flex-row">
         <div className="w-48 shrink-0"><Cover src={show.cover} title={show.title} width={600} /></div>
         <div className="min-w-0 space-y-2">
-          <h1 className="text-2xl font-semibold">{show.title}<ExplicitMark on={show.explicit} /></h1>
+          <h1 className="text-2xl font-semibold" data-title={show.title}>{show.title}<ExplicitMark on={show.explicit} /></h1>
           {show.author && <p className="text-zinc-300">{show.author}</p>}
           <p className="text-sm text-zinc-400">
             {[tp(show.episodes, '{n} episode', '{n} episodes'), show.new ? newCount(show.new) : null, ...show.genres]

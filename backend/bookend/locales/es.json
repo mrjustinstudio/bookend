@@ -411,7 +411,6 @@
   "Type Navidrome's whole address, starting with http:// or https://.": "Escribe la dirección completa de Navidrome, empezando por http:// o https://.",
   "Type just Navidrome's address, with nothing after a ? or #, and no password in it.": "Escribe solo la dirección de Navidrome, sin nada después de un ? o #, y sin contraseña.",
   "Type the Navidrome account's password.": "Escribe la contraseña de la cuenta de Navidrome.",
-  "Type the address the way you open BookLore in a browser, like http://192.168.1.20:6060.": "Escribe la dirección tal como abres BookLore en un navegador, como http://192.168.1.20:6060.",
   "Type the book's ASIN first.": "Primero escribe el ASIN del libro.",
   "Type the code the TV shows.": "Escribe el código que muestra la TV.",
   "Type the password again: the mail server or login changed, and the saved password only goes to the server it was typed for.": "Vuelve a escribir la contraseña: cambió el servidor de correo o el inicio de sesión, y la contraseña guardada solo va al servidor para el que se escribió.",
@@ -472,5 +471,8 @@
     "other": "{n} libros más"
   },
   "{reason} It's on the Matching page under Needs a look.": "{reason} Está en la página Coincidencias, en Necesita revisión.",
-  "{title}, sent from Bookend.": "{title}, enviado desde Bookend."
+  "{title}, sent from Bookend.": "{title}, enviado desde Bookend.",
+  "Type the address the way you open BookLore in a browser, like http://booklore:6060.": "Escribe la dirección tal como abres BookLore en un navegador, como http://booklore:6060.",
+  "That doesn't look like a key: keys have only plain letters, numbers and signs, with no spaces. Copy it again.": "Eso no parece una clave: las claves solo tienen letras, números y signos sencillos, sin espacios. Cópiala otra vez.",
+  "Bookend's {setting} setting isn't a web address (it should start with http:// or https://). Fix it, then start Bookend again.": "El ajuste {setting} de Bookend no es una dirección web (debería empezar por http:// o https://). Corrígelo y vuelve a iniciar Bookend."
 }

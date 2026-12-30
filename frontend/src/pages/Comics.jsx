@@ -38,7 +38,7 @@ const PAGE_SIZE = 60;
 export function ComicCover({ src, title }) {
   if (!src) {
     return (
-      <div className="flex aspect-[2/3] w-full items-center justify-center rounded-md bg-zinc-800 p-2 text-center text-xs text-zinc-400">
+      <div aria-hidden="true" className="flex aspect-[2/3] w-full items-center justify-center rounded-md bg-zinc-800 p-2 text-center text-xs text-zinc-400">
         {title}
       </div>
     );
@@ -48,7 +48,7 @@ export function ComicCover({ src, title }) {
 
 export function SeriesCard({ series, note }) {
   return (
-    <Link to={`/comics/series/${series.id}`} className="group block space-y-1" aria-label={series.name}>
+    <Link to={`/comics/series/${series.id}`} className="group block space-y-1">
       <ComicCover src={series.cover} title={series.name} />
       <p className="line-clamp-2 text-sm font-medium group-hover:text-sky-400">{series.name}</p>
       {note && <p className="line-clamp-1 text-xs text-zinc-400">{note}</p>}

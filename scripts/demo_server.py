@@ -586,23 +586,26 @@ def main() -> None:
         "draft": False,
     }
     github = httpx.MockTransport(lambda request: httpx.Response(200, json=release))
+    books = transport(fake)
     comics = comic_transport(FakeKavita())
     music = music_transport(FakeNavidrome())
     app = create_app(
-        abs_transport=transport(fake),
+        abs_transport=books,
         kavita_transport=comics,
         navidrome_transport=music,
         web_transport=nowhere,
         github_transport=github,
         abs_socket=fake.live.connect,
     )
-    # The stand-in Kavita's made-up key and Navidrome's made-up account, so
-    # comics and music work straight away.
+    # The stand-in Kavita's made-up key, Navidrome's made-up account and an
+    # Audiobookshelf admin key the stand-in makes up as it starts (acting as its
+    # root user), so comics, music and Users work straight away.
     from bookend.db import SessionLocal, init_db
     from bookend.services import connections
 
     init_db()
     with SessionLocal() as db:
+        connections.save(db, connections.ABS_ADMIN, fake.api_key("u-root"), "demo", books)
         connections.save(db, connections.KAVITA, KAVITA_KEY, "demo", comics)
         connections.save_navidrome(db, MUSIC_URL, MUSIC_USER, MUSIC_PASSWORD, "demo", music)
     print(  # noqa: T201 (a script for people, not the server)

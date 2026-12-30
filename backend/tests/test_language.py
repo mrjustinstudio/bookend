@@ -147,7 +147,16 @@ def test_an_upgrade_from_090_leaves_everyones_language_empty(tmp_path):
 
 
 def test_the_server_keeps_every_language_the_apps_offer():
-    i18n = (Path(__file__).resolve().parents[2] / "mobile" / "src" / "i18n.js").read_text(encoding="utf-8")
-    names = re.search(r"export const LANGUAGE_NAMES = \{(.*?)\};", i18n, re.S).group(1)
-    offered = re.findall(r"^\s*'?([A-Za-z-]+)'?:", names, re.M)
-    assert sorted(offered) == sorted(languages.LANGUAGES)
+    # The website's list always, and the phone app's where its files are: it isn't in the public
+    # repository yet.
+    top = Path(__file__).resolve().parents[2]
+    checked = []
+    for app in ("frontend", "mobile"):
+        path = top / app / "src" / "i18n.js"
+        if app == "mobile" and not path.exists():
+            continue
+        names = re.search(r"export const LANGUAGE_NAMES = \{(.*?)\};", path.read_text(encoding="utf-8"), re.S)
+        offered = re.findall(r"^\s*'?([A-Za-z-]+)'?:", names.group(1), re.M)
+        assert sorted(offered) == sorted(languages.LANGUAGES), app
+        checked.append(app)
+    assert "frontend" in checked

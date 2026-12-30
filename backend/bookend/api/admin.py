@@ -25,7 +25,8 @@ class NewKey(BaseModel):
 
 
 class NavidromeAccount(BaseModel):
-    url: str = Field(min_length=8, max_length=500)
+    # Checked by navidrome.clean_url, which says what's wrong with an address.
+    url: str = Field(max_length=500)
     username: str = Field(min_length=1, max_length=128)
     # Blank: keep the password saved before (changing the address or user).
     password: str = Field("", max_length=1024)

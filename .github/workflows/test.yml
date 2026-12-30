@@ -220,6 +220,14 @@ jobs:
         run: |
           test "$(docker exec bk python -c 'import os; print(os.stat("/proc/1").st_uid)')" = 1000
           test "$(docker exec bk python -c 'import os; print(os.stat("/data/bookend.db").st_uid)')" = 1000
+      # Installed, Python spells a beta 0.10.0b1; Bookend must still say 0.10.0-beta.1, the way
+      # the release tag and the update check spell it (bookend/__init__.py turns it back).
+      - name: Says its version the way pyproject.toml spells it
+        run: |
+          want=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/pyproject.toml)
+          got=$(docker exec bk python -c 'import bookend; print(bookend.__version__)')
+          echo "pyproject.toml: $want, the image: $got"
+          test "$got" = "$want"
       - name: Has no pip, nor the old setuptools pip carries
         run: |
           if docker exec bk python -c 'import pip' 2>/dev/null; then echo "pip is still in the image"; exit 1; fi

@@ -456,7 +456,7 @@ export function MoveOverSettings() {
       <p className="text-sm text-zinc-400">
         {t('Lets everyone bring their shelves, finished books, places and bookmarks from {name} or {other}, on My account. Each person signs in to {name} with their own user name and password; Bookend only reads. Leave it empty to turn it off.', { name: BOOKLORE, other: GRIMMORY })}
       </p>
-      <input className="field" placeholder="http://192.168.1.20:6060" aria-label={t('{name} address', { name: BOOKLORE })}
+      <input className="field" placeholder="http://booklore:6060" aria-label={t('{name} address', { name: BOOKLORE })}
         value={address} onChange={(e) => setAddress(e.target.value)} disabled={saved === null} />
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
       <button className="btn" disabled={busy || saved === null || address.trim().replace(/\/+$/, '') === saved}>{t('Save')}</button>

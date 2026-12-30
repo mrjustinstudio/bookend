@@ -5,8 +5,8 @@ the work of others under their own licenses, all compatible with the GPL.
 
 ## Copied into this repository
 
-Kept unchanged in `frontend/public/foliate/` (one small change, described in its `NOTICE.md`), each
-with its license file:
+Kept unchanged in `frontend/public/foliate/` (except two small changes, described in its
+`NOTICE.md`), each with its license file:
 
 | What | Used for | License | License file |
 | --- | --- | --- | --- |
@@ -26,32 +26,6 @@ and the icons from [Lucide](https://lucide.dev/) (`lucide-react` 1.96.0, ISC; on
 imports are bundled).
 The tools that only build and test it (Vite, Tailwind CSS, Vitest, ESLint and their dependencies)
 aren't part of what's shipped.
-
-## Built into the phone and TV apps
-
-The phone app (`mobile/package.json`, exact versions in `package-lock.json`) bundles React, React
-Native, Expo and its modules (audio, file system, secure store, SQLite, status bar, assets), React
-Navigation, react-native-screens, react-native-safe-area-context, react-native-webview and
-react-native-web, all MIT. Its icons are [Lucide](https://lucide.dev/)'s (`lucide-react-native` 1.96.0,
-ISC; each icon is imported from its own file, so only the icons the app uses are bundled), drawn by
-[react-native-svg](https://github.com/software-mansion/react-native-svg) 15.16.0 (MIT). The TV app
-(`tv/package.json`) uses React Native for TV and Expo's modules (including image, video and
-keep-awake), all MIT, and has no icons. The tools that only build and test them (Jest, ESLint)
-aren't part of what's shipped.
-
-**Pinned versions (npm `overrides`).** Some packages ask for an older version of a helper that
-has a known security problem, and no newer release of the package fixes that yet. The apps'
-`package.json` files then ask npm for the fixed version instead. Each one can go once the package
-named here asks for the fixed version itself (look again with every Dependabot update, and at the
-latest on 2027-03-31):
-
-| Fixed version | Instead of | Asked for by | Reaches the app? |
-| --- | --- | --- | --- |
-| parse5 8.1.1 or newer | 7.x | Jest's jsdom test setup | No: tests only (phone and TV) |
-| glob 14.0.6 or newer | 9 to 13 | Jest's file finding and coverage | No: tests only (phone and TV) |
-| minimatch 11.0.8 or newer | 7 to 10 | Jest, Expo's build fingerprint | No: build and test tools (phone and TV) |
-| css-what 8.1.0 or newer | 6.x | react-native-svg's CSS styling (`react-native-svg/css`, through css-select 5) | No: Bookend and Lucide never load that part (phone) |
-| domutils 4.1.2 or newer | 3.x | the same | No: the same (phone) |
 
 ## Installed into the Docker image
 

@@ -3,7 +3,8 @@
 The only thing sent is a plain request for Bookend's releases on GitHub,
 with no sign-in and nothing about the server or its people (the User-Agent
 just says Bookend, which GitHub asks for). Pre-releases (a tag with a hyphen,
-like v1.0.0-beta.2) are never offered. When GitHub can't be reached the last
+like v1.0.0-beta.2) are never offered, but a server running one hears of the
+full release it leads to (1.0.0 for 1.0.0-beta.2) and anything newer. When GitHub can't be reached the last
 answer stays and nothing is shown: an offline server just doesn't hear.
 
 What's kept: each full release's version, name, date, page and change notes,
@@ -46,9 +47,12 @@ def parse(version: str) -> tuple[int, int, int] | None:
     return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
 
 
-def is_newer(found: str, running: str = __version__) -> bool:
-    a, b = parse(found), parse(running)
-    return bool(a and b and a > b)
+def is_newer(found: str, running: str | None = None) -> bool:
+    """Whether the full release `found` is newer than `running` (this server's version when
+    not given). The full release of a beta someone runs (1.2.3 for 1.2.3-beta.1) is newer."""
+    text = (__version__ if running is None else running).strip()
+    a, b = parse(found), parse(text.split("-")[0])
+    return bool(a and b and (a > b or ("-" in text and a == b)))
 
 
 def enabled(db: Session) -> bool:

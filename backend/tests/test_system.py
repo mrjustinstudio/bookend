@@ -74,11 +74,12 @@ def test_status_checks_kavita_and_bindarr_once_set_up(app, root, kavita_server, 
     app.state.bindarr_transport = httpx.MockTransport(
         lambda request: (
             httpx.Response(200, json=[{"id": 1, "name": "Prize winners"}])
-            if request.headers.get("x-api-key") == "bindarrKey123"
+            if request.headers.get("x-api-key") == "not-a-real-key"
             else httpx.Response(401)
         )
     )
-    assert root.put("/api/admin/connections/bindarr", json={"key": "bindarrKey123"}).status_code == 200
+    # Plainly made up, so the secrets check (gitleaks) doesn't take it for a key.
+    assert root.put("/api/admin/connections/bindarr", json={"key": "not-a-real-key"}).status_code == 200
     r = root.get("/api/system/status").json()
     assert r["bindarr"] == {"set_up": True, "reachable": True, "detail": "Works. Lists: Prize winners."}
     app.state.bindarr_transport = httpx.MockTransport(lambda request: httpx.Response(401))
@@ -102,7 +103,7 @@ def test_status_lists_navidrome_google_books_and_mail(app, root, navidrome_serve
     assert root.put("/api/admin/connections/navidrome", json=body).status_code == 200
     google = httpx.MockTransport(lambda request: httpx.Response(200, json={"totalItems": 0}))
     monkeypatch.setattr(rating_lookups, "google_transport", google)
-    assert root.put("/api/admin/connections/google_books", json={"key": "google key 123"}).status_code == 200
+    assert root.put("/api/admin/connections/google_books", json={"key": "google-key-123"}).status_code == 200
     assert root.put("/api/admin/mail", json=GMAIL).status_code == 200
     r = root.get("/api/system/status").json()
     assert r["navidrome"] == {"set_up": True, "reachable": True, "detail": "Navidrome 0.66.0"}
@@ -110,7 +111,7 @@ def test_status_lists_navidrome_google_books_and_mail(app, root, navidrome_serve
     assert r["mail"] == {"set_up": True} and r["ok"] is True
     # Never the key, the password or the mail account.
     text = str(r)
-    assert "google key 123" not in text and PASSWORD not in text and GMAIL["smtp_password"] not in text
+    assert "google-key-123" not in text and PASSWORD not in text and GMAIL["smtp_password"] not in text
 
     # A set-up Navidrome that stops answering fails the check, and so the whole status.
     navidrome_server.down = True

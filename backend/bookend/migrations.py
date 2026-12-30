@@ -83,6 +83,9 @@ def add_missing_tables_and_columns(conn: Connection) -> None:
                 log.warning("schema: cannot add NOT NULL column %s.%s", table.name, column.name)
                 continue
             type_str = column.type.compile(dialect=conn.dialect)
+            # Reviewed: the table, column and type come from Bookend's own models, never from
+            # anything typed. SQLite takes no bound values for names.
+            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
             conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {column.name} {type_str}"))
             log.info("schema: added %s.%s (%s)", table.name, column.name, type_str)
 
@@ -108,6 +111,8 @@ def title_ratings(conn: Connection) -> None:
         ("max_rating", "VARCHAR(8)"),
     ):
         if name not in columns:
+            # Reviewed: the column and type are the fixed ones listed just above.
+            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
             conn.execute(text(f"ALTER TABLE accounts ADD COLUMN {name} {kind}"))
 
 
@@ -120,6 +125,8 @@ def podcasts(conn: Connection) -> None:
     ):
         columns = {c["name"] for c in inspect(conn).get_columns(table)}
         if name not in columns:
+            # Reviewed: the table, column and type are the fixed ones listed just above.
+            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
             conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {kind}"))
 
 
@@ -163,7 +170,8 @@ def schema_version(conn: Connection) -> int:
 
 
 def _set_version(conn: Connection, number: int) -> None:
-    # PRAGMA takes no bound values; the number is always an int from this file.
+    # Reviewed: PRAGMA takes no bound values; the number is always an int from this file.
+    # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
     conn.execute(text(f"PRAGMA user_version = {int(number)}"))
 
 
