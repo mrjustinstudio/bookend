@@ -27,6 +27,9 @@ function Preview({ file }) {
   );
   useEffect(() => () => url && URL.revokeObjectURL(url), [url]);
   if (!url) return <div className="flex aspect-square w-full items-center justify-center rounded-md bg-zinc-800 p-1 text-center text-[10px] text-zinc-400">{file ? file.name : ''}</div>;
+  // Reviewed (CodeQL xss-through-dom): url is a blob: address the browser made for the file
+  // the person picked on their own device, and an <img> can't run anything from it.
+  // codeql[js/xss-through-dom]
   return <img src={url} alt="" className="aspect-square w-full rounded-md bg-zinc-800 object-contain" />;
 }
 

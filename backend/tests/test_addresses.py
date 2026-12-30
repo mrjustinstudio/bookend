@@ -84,7 +84,7 @@ def test_a_key_that_couldnt_be_sent_is_turned_down(root, kind, key):
 @pytest.mark.parametrize("url", ["0", "ftp://x.example", "http://a b", "http://[::1"])
 def test_a_server_address_setting_that_isnt_one_is_named(root, monkeypatch, field, kind, name, url):
     monkeypatch.setattr(settings, field, url)
-    r = root.put(f"/api/admin/connections/{kind}", json={"key": "plainKey12345678"})
+    r = root.put(f"/api/admin/connections/{kind}", json={"key": "not-a-real-key"})
     assert r.status_code == 422, r.text
     assert r.json()["detail"] == (
         f"Bookend's {name} setting isn't a web address (it should start with http:// or https://)."

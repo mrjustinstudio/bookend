@@ -39,20 +39,30 @@ export function progressLabel(book) {
   return null;
 }
 
-// Audiobookshelf descriptions often hold HTML; show them as plain text.
+const ENTITIES = { '&nbsp;': ' ', '&quot;': '"', '&#39;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&' };
+const ENTITY = /&(?:nbsp|quot|#39|lt|gt|amp);/g;
+
+// Audiobookshelf descriptions often hold HTML; show them as plain text. One pass
+// from start to end: each tag is dropped (<br> and </p> become line breaks) and
+// the few entities between tags are turned back as they're met, so nothing is
+// turned back twice ("&amp;lt;" stays "&lt;") and a tag never comes out of
+// what's left. A "<" with no ">" after it is kept as text. React shows the
+// result as text either way.
 export function plainText(html) {
-  return (html || '')
-    .replace(/<\s*br\s*\/?>/gi, '\n')
-    .replace(/<\/p>/gi, '\n\n')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const s = html || '';
+  let out = '';
+  let at = 0;
+  while (at < s.length) {
+    const open = s.indexOf('<', at);
+    const close = open === -1 ? -1 : s.indexOf('>', open);
+    out += (close === -1 ? s.slice(at) : s.slice(at, open)).replace(ENTITY, (e) => ENTITIES[e]);
+    if (close === -1) break;
+    const tag = s.slice(open + 1, close).trim().toLowerCase();
+    if (/^br\s*\/?$/.test(tag)) out += '\n';
+    else if (/^\/p\s*$/.test(tag)) out += '\n\n';
+    at = close + 1;
+  }
+  return out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function withWidth(url, width) {

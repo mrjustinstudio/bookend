@@ -379,8 +379,10 @@ To report a security problem privately, see [SECURITY.md](SECURITY.md).
   [wiki.mrjustin.studio/bookend](https://wiki.mrjustin.studio/bookend). Bookend's website:
   [readbookend.app](https://readbookend.app).
 - Is it working? `http://<your-server>:7990/api/system/health` answers `{"ok":true,"version":"…"}`,
-  or status 503 with `"ok":false` while Bookend can't reach its database or Audiobookshelf (Docker
-  then marks the container unhealthy). The open health check says only that and the version.
+  or status 503 with `"ok":false` while Bookend can't use its own database (Docker then marks the
+  container unhealthy). Audiobookshelf or another server being off doesn't make Bookend unhealthy,
+  since restarting Bookend wouldn't fix it; System > Status shows it. The open health check says
+  only that and the version.
   Admins see every check, Kavita and Bindarr included, with the database's version and size,
   the last backup, the data folder and the disk space, on **System > Status**, and have a **Logs**
   page; `docker logs bookend` shows the same. Everyone finds the version on **My account**,

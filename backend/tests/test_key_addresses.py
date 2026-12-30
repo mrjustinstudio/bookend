@@ -78,7 +78,7 @@ def test_the_bindarr_key_stays_with_its_address(monkeypatch):
     transport = httpx.MockTransport(handle)
     monkeypatch.setattr(settings, "bindarr_url", "http://bindarr.test")
     with SessionLocal() as db:
-        connections.save(db, connections.BINDARR, "bindarrKey123", "Robin", transport)
+        connections.save(db, connections.BINDARR, "bindarr-key", "Robin", transport)
         assert db.get(Connection, connections.BINDARR).url == "http://bindarr.test"
         monkeypatch.setattr(settings, "bindarr_url", "http://bindarr.elsewhere.test")
         hosts.clear()

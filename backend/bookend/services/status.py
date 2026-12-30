@@ -35,10 +35,8 @@ from ..words import tr
 from . import backups, connections, kindle
 from .abs import AbsClient, AbsError
 
-# The health check's own time limit for Audiobookshelf: Docker gives the
-# whole check 5 seconds (Dockerfile HEALTHCHECK).
-HEALTH_TIMEOUT = 3.0
-# How long one health answer is reused.
+# How long one health answer is reused, so an open address can't be used to
+# keep the database busy.
 HEALTH_KEEP = 15.0
 
 
@@ -67,7 +65,10 @@ def audiobookshelf(transport: Any = None, timeout: float = 20.0) -> dict:
 
 
 class Health:
-    """The open health check's answer, kept HEALTH_KEEP seconds."""
+    """The open health check's answer, kept HEALTH_KEEP seconds: whether
+    Bookend can use its own database. Audiobookshelf and the other servers
+    don't count. Restarting Bookend wouldn't bring them back, and a new
+    install has none set up yet. System > Status shows them."""
 
     def __init__(self, keep: float = HEALTH_KEEP, clock=time.monotonic):
         self.keep = keep
@@ -76,12 +77,12 @@ class Health:
         self._at: float | None = None
         self._ok = False
 
-    def ok(self, transport: Any = None) -> bool:
+    def ok(self) -> bool:
         with self._lock:
             now = self.clock()
             if self._at is not None and now - self._at < self.keep:
                 return self._ok
-            self._ok = database_answers() and audiobookshelf(transport, HEALTH_TIMEOUT)["reachable"]
+            self._ok = database_answers()
             self._at = now
             return self._ok
 

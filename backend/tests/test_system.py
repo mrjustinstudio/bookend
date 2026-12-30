@@ -17,22 +17,40 @@ def test_health_is_open(client):
     assert r.headers["Cache-Control"] == "no-store"
 
 
-def test_health_fails_when_audiobookshelf_is_down(app, client, abs_server):
+def test_health_stays_ok_while_audiobookshelf_is_down(app, client, abs_server):
+    # Restarting Bookend wouldn't bring Audiobookshelf back, so Docker isn't told
+    # Bookend is unhealthy; System > Status says Audiobookshelf doesn't answer.
     abs_server.down = True
-    r = client.get("/api/system/health")
-    assert r.status_code == 503 and r.json() == {"ok": False, "version": __version__}
-    # The answer is kept a few seconds, so a health checker can't pile calls onto Audiobookshelf.
-    abs_server.down = False
-    assert client.get("/api/system/health").status_code == 503
     app.state.health.forget()
-    assert client.get("/api/system/health").json()["ok"] is True
+    r = client.get("/api/system/health")
+    assert r.status_code == 200 and r.json() == {"ok": True, "version": __version__}
+    abs_server.down = False
+    c = sign_in(app, ROOT)
+    abs_server.down = True
+    assert c.get("/api/system/status").json()["audiobookshelf"]["reachable"] is False
+
+
+def test_health_is_ok_with_no_audiobookshelf_at_all(app, client, monkeypatch):
+    # A new install before it's set up: nothing answers at the Audiobookshelf address.
+    from bookend.services import status
+
+    monkeypatch.setattr(status.settings, "abs_url", "http://127.0.0.1:9")
+    app.state.health.forget()
+    assert client.get("/api/system/health").json() == {"ok": True, "version": __version__}
 
 
 def test_health_fails_when_the_database_does_not_answer(app, client, monkeypatch):
     from bookend.services import status
 
     monkeypatch.setattr(status, "database_answers", lambda db=None: False)
+    app.state.health.forget()
+    r = client.get("/api/system/health")
+    assert r.status_code == 503 and r.json() == {"ok": False, "version": __version__}
+    # The answer is kept a few seconds, so the open address can't keep the database busy.
+    monkeypatch.setattr(status, "database_answers", lambda db=None: True)
     assert client.get("/api/system/health").status_code == 503
+    app.state.health.forget()
+    assert client.get("/api/system/health").json()["ok"] is True
 
 
 def test_status_shows_audiobookshelf(app, abs_server):

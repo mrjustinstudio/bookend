@@ -44,6 +44,10 @@ from . import status as status_
 
 RECENT_PROBLEMS = 20
 LINE_MAX = 300
+# Text is cut to this many letters before the patterns below run. Some take time
+# that grows with the square of a line's length on odd text (a.a.a.…), and only
+# LINE_MAX letters are kept in the end.
+SCRUB_MAX = 2000
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _LINK = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://\S+")
@@ -105,11 +109,22 @@ def private_values(db: Session) -> list[str]:
     return sorted((v.strip() for v in values if v and len(str(v).strip()) >= 2), key=len, reverse=True)
 
 
+def _cut(text: str, limit: int = SCRUB_MAX) -> str:
+    """The first ``limit`` letters of ``text`` (single spaces only), less the
+    word the cut goes through: half a key or address might not look like one
+    to the patterns."""
+    if len(text) <= limit:
+        return text
+    if text[limit] == " ":
+        return text[:limit]
+    return text[:limit].rpartition(" ")[0]
+
+
 def scrub(text: Any, private: list[str]) -> str:
     """``text`` with names, addresses, keys and file paths taken out."""
     if not text:
         return ""
-    text = logbuffer.redact(" ".join(str(text).split()))
+    text = logbuffer.redact(_cut(" ".join(str(text).split())))
     for value in private:
         text = re.sub(r"(?i)(?<!\w)" + re.escape(value) + r"(?!\w)", "[private]", text)
     text = _LINK.sub("[link]", text)

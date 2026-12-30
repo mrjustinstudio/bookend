@@ -224,7 +224,7 @@ def bindarr_site(app, lists, items):
 
     def handle(request):
         asked.append(request.url.path)
-        if request.headers.get("x-api-key") != "bindarrKey123":
+        if request.headers.get("x-api-key") != "bindarr-key":
             return httpx.Response(401)
         if request.url.path == "/api/import-lists":
             return httpx.Response(200, json=lists)
@@ -298,7 +298,7 @@ def test_preview_and_bindarr_list_collections(app, root, abs_server, monkeypatch
             ]
         },
     )
-    assert root.put("/api/admin/connections/bindarr", json={"key": "bindarrKey123"}).status_code == 200
+    assert root.put("/api/admin/connections/bindarr", json={"key": "bindarr-key"}).status_code == 200
     assert root.get("/api/admin/collection-rules").json()["lists"] == [
         {"id": 3, "name": "Trending", "source": "hardcover"}
     ]

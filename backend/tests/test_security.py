@@ -2,7 +2,11 @@
 re-checking people with Audiobookshelf, the phone's page pass, audio-only
 audio routes and the root account."""
 
+import ast
+import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import httpx
@@ -259,6 +263,68 @@ def test_only_root_changes_or_removes_root(app, root, abs_server):
 # ---------- The release workflow (as in The Vault) ----------
 
 TOP = Path(__file__).resolve().parents[2]
+
+
+def test_errors_that_go_out_in_answers_hold_only_bookends_own_sentences():
+    # CodeQL's stack-trace-exposure findings were reviewed on this: str() of these errors goes
+    # out in answers (System > Status, automatic collections), so each must be raised with one
+    # of Bookend's own sentences, tr(...), never a library's exception text.
+    names = {"AbsError", "AbsAuthError", "AbsBusyError", "BindarrError"}
+    seen, wrong = 0, []
+    for path in sorted((TOP / "backend" / "bookend").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call)):
+                continue
+            func = node.exc.func
+            if (func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)) not in names:
+                continue
+            seen += 1
+            first = node.exc.args[0] if node.exc.args else None
+            if not (isinstance(first, ast.Call) and getattr(first.func, "id", None) == "tr"):
+                wrong.append(f"{path.name}:{node.lineno}")
+    assert seen > 20 and wrong == []
+    from bookend.services import connections
+
+    for kind in connections.NEEDED:
+        assert str(connections.NotConnected(kind)) == connections.NEEDED[kind]
+
+
+def _codeql_check(tmp_path, source: str) -> str:
+    (tmp_path / "codeql-results").mkdir()
+    (tmp_path / "app.py").write_text(source, encoding="utf-8")
+    line = source.splitlines().index("x = 1") + 1
+    finding = {
+        "ruleId": "py/path-injection",
+        "message": {"text": "a finding"},
+        "locations": [
+            {"physicalLocation": {"artifactLocation": {"uri": "app.py"}, "region": {"startLine": line}}}
+        ],
+    }
+    sarif = {"runs": [{"results": [finding]}]}
+    (tmp_path / "codeql-results" / "python.sarif").write_text(json.dumps(sarif), encoding="utf-8")
+    script = TOP / ".github" / "scripts" / "codeql_check.py"
+    done = subprocess.run(  # noqa: S603 - this repository's own script, on a made-up finding
+        [sys.executable, "-I", str(script)], cwd=tmp_path, capture_output=True, text=True
+    )
+    return f"{done.returncode} {done.stdout}"
+
+
+def test_the_codeql_check_reads_markers_right_above_a_finding(tmp_path):
+    assert _codeql_check(tmp_path, "# why\n# codeql[py/path-injection]\nx = 1\n").startswith("0 reviewed")
+
+
+def test_the_codeql_check_reads_a_marker_above_a_semgrep_comment(tmp_path):
+    # Semgrep's nosemgrep has to be right above the line too, so the marker can sit above it.
+    source = "# why\n# codeql[py/path-injection]\n# nosemgrep: some.rule\nx = 1\n"
+    assert _codeql_check(tmp_path, source).startswith("0 reviewed")
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["x = 1\n", "# codeql[py/other-rule]\nx = 1\n", "# codeql[py/path-injection]\ny = 0\nx = 1\n"],
+)
+def test_the_codeql_check_fails_on_a_finding_nobody_reviewed(tmp_path, source):
+    assert _codeql_check(tmp_path, source).startswith("1 NEW")
 
 
 def _release() -> str:

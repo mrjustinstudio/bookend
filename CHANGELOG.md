@@ -14,7 +14,7 @@ yet; what's new in them is listed at the end, under its own heading.
 
 ### Security
 
-The first thirteen are problems Bookend's own checks found in 0.9.0. Updating to 0.10.0-beta.1 fixes
+The first fourteen are problems Bookend's own checks found in 0.9.0. Updating to 0.10.0-beta.1 fixes
 them, with nothing to do afterwards. The rest are about how Bookend is built and checked.
 
 - Age ratings hold by address too: a profile can't open the cover, picture, cover search, problem
@@ -50,6 +50,8 @@ them, with nothing to do afterwards. The rest are about how Bookend is built and
   key with a space or letters outside plain ASCII (the Kavita and Audiobookshelf admin key checks
   crashed on these), an address in Navidrome's or BookLore's box that isn't http(s) with a host,
   and a `BOOKEND_ABS_URL`, `BOOKEND_KAVITA_URL` or `BOOKEND_BINDARR_URL` setting that isn't one.
+- The mail address check (Send to Kindle's sender and addresses) can't be slowed down by a long,
+  made-up address.
 - Each release's image is signed by GitHub (check it with `gh attestation verify`) and comes with a
   parts list (SPDX SBOM) and its build record, attached to the image and on the release page.
 - Image tags: a beta gets `:beta`; a stable gets `:latest`, `:X.Y` and `:X` too. Image tags have
@@ -60,7 +62,8 @@ them, with nothing to do afterwards. The rest are about how Bookend is built and
   weekly in the public repository, and when started by hand anywhere.
 - CodeQL reads the server's and the website's code weekly, and their packages are checked against
   known problems weekly too (`.github/workflows/security.yml`), in the public repository.
-- Package updates for clean audits: minimatch 11.0.31 (in the website's build tools).
+- Package updates for clean audits: minimatch 11.0.31 (in the website's build tools), and
+  SQLAlchemy 2.1.10 or newer for the server.
 
 ### Added
 
@@ -136,6 +139,7 @@ them, with nothing to do afterwards. The rest are about how Bookend is built and
   sizes, counts, each connection's check and the last 20 warnings and errors), with people's names,
   Kindle and mail addresses, connection addresses and keys, and file paths left out. If the browser
   won't copy (a plain http:// address), the text is shown selected to copy by hand. Admins only.
+  A very long log line is cut to 2,000 letters before it's checked, so it can't hold up the server.
 - Your data, on My account: download everything Bookend keeps about you (account, settings,
   places, bookmarks, collections, signed-in devices, reported problems, move-overs, and your own
   progress and audiobook bookmarks from Audiobookshelf) as JSON, or as CSV files in a zip
@@ -163,8 +167,10 @@ them, with nothing to do afterwards. The rest are about how Bookend is built and
 - Light mode is a grey page with white cards.
 - On stopping (`docker stop` or Restart), requests under way get up to 8 seconds to finish, so a
   long audio stream can't hold it up.
-- The health check (`/api/system/health`) fails with status 503 when Bookend can't reach its
-  database or Audiobookshelf, so Docker marks the container unhealthy; it also gives the version.
+- The health check (`/api/system/health`) fails with status 503 when Bookend can't use its own
+  database, so Docker marks the container unhealthy; it also gives the version. Audiobookshelf or
+  another server being off doesn't count: restarting Bookend wouldn't fix it, and a new install
+  isn't unhealthy before it's set up.
   System > Status shows admins whether the database and every connection work: Audiobookshelf,
   Kavita, Bindarr and Navidrome (checked as the page opens), Google Books (its last check) and mail
   (set up or not).
@@ -187,6 +193,8 @@ them, with nothing to do afterwards. The rest are about how Bookend is built and
 
 ### Fixed
 
+- A book's, author's or series' description shows written-out characters as written:
+  `&amp;lt;` shows as `&lt;`, no longer as `<`.
 - A server running a beta (like this one) is told when its full release is out, on System >
   Updates. Betas themselves are still never offered.
 - Spanish, French and Portuguese: the move-over summary counts finished books properly

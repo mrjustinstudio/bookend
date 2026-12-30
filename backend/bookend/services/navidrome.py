@@ -70,6 +70,8 @@ class Navidrome:
         # Reviewed: Subsonic's own sign-in scheme (md5 of the password and a fresh salt), the
         # only one Navidrome's Subsonic API takes. Nothing is kept as this md5, and each request
         # gets a new salt.
+        # Reviewed (CodeQL weak-sensitive-data-hashing): the same reason.
+        # codeql[py/weak-sensitive-data-hashing]
         # nosemgrep: python.lang.security.insecure-hash-algorithms-md5.insecure-hash-algorithm-md5, python.lang.security.audit.md5-used-as-password.md5-used-as-password
         token = hashlib.md5((self._password + salt).encode()).hexdigest()  # noqa: S324 - Subsonic's own scheme
         return {

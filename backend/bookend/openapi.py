@@ -189,8 +189,9 @@ PUBLIC: dict[tuple[str, str], Doc] = {
         "System",
         "getHealth",
         "Health check",
-        "Open to everyone. 200 with ok true while Bookend's database and Audiobookshelf answer;"
-        " 503 with ok false when either doesn't. Also gives the version.",
+        "Open to everyone. 200 with ok true while Bookend and its database work; 503 with ok"
+        " false when the database doesn't answer or Bookend can't open it. Audiobookshelf and the"
+        " other servers don't count here (System > Status shows them). Also gives the version.",
     ),
     ("get", "/api/system/status"): Doc(
         "System",

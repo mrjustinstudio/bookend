@@ -409,6 +409,11 @@ def get_rules(
     except BindarrError as e:
         lists, lists_problem = [], str(e)
     rows = db.scalars(select(CollectionRule).order_by(func.lower(CollectionRule.name)))
+    # Reviewed (CodeQL stack-trace-exposure): the text is str() of AbsError, BindarrError or
+    # NotConnected, which only ever hold Bookend's own sentences (tr(...)), never a library's
+    # exception or a trace; Audiobookshelf's own words stay in AbsError.body.
+    # tests/test_security.py checks every raise of them.
+    # codeql[py/stack-trace-exposure]
     return {
         "rules": [collections.rule_out(r) for r in rows],
         "lists": lists,
@@ -477,6 +482,9 @@ def make_rule(
     db.commit()
     result = _run_rules(request, db, only=row.id, quiet=True)
     db.refresh(row)
+    # Reviewed (CodeQL stack-trace-exposure): as in get_rules, the rule's problem is one of
+    # Bookend's own sentences.
+    # codeql[py/stack-trace-exposure]
     return {**collections.rule_out(row), "ran": result}
 
 
@@ -511,6 +519,8 @@ def change_rule(
     db.commit()
     result = _run_rules(request, db, only=row.id, quiet=True)
     db.refresh(row)
+    # Reviewed (CodeQL stack-trace-exposure): as above.
+    # codeql[py/stack-trace-exposure]
     return {**collections.rule_out(row), "ran": result}
 
 
@@ -518,6 +528,8 @@ def change_rule(
 def run_rules(
     request: Request, _: Account = Depends(require_admin), db: Session = Depends(get_session)
 ) -> dict:
+    # Reviewed (CodeQL stack-trace-exposure): as above.
+    # codeql[py/stack-trace-exposure]
     return _run_rules(request, db)
 
 
@@ -526,6 +538,8 @@ def run_rule(
     rule_id: RowId, request: Request, _: Account = Depends(require_admin), db: Session = Depends(get_session)
 ) -> dict:
     _rule(db, rule_id)
+    # Reviewed (CodeQL stack-trace-exposure): as above.
+    # codeql[py/stack-trace-exposure]
     return _run_rules(request, db, only=rule_id)
 
 

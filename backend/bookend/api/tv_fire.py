@@ -45,7 +45,12 @@ def fire_film(name: str, _: Account = Depends(current_account)) -> FileResponse:
     if not FIRE_NAME.fullmatch(name):
         raise HTTPException(status_code=404, detail=tr(NO_FILM))
     p = fire_path(name)
+    # Reviewed (CodeQL path-injection): the name matched FIRE_NAME above (lowercase letters,
+    # digits and dashes, no dots or slashes), so the path stays in the films' folder.
+    # codeql[py/path-injection]
     if not p.is_file():
         raise HTTPException(status_code=404, detail=tr(NO_FILM))
     # A day in the TV's cache: the films rarely change.
+    # Reviewed (CodeQL path-injection): the same checked name.
+    # codeql[py/path-injection]
     return FileResponse(p, media_type="video/mp4", headers={"Cache-Control": "private, max-age=86400"})

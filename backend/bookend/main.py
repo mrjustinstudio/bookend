@@ -486,6 +486,9 @@ FILE_CACHE = "public, max-age=3600"
 
 
 def _file(request: Request, path: Path, keep: str) -> Response:
+    # Reviewed (CodeQL path-injection): _file is only given index.html or a file web_ui has
+    # resolved and found inside the built website's folder (below).
+    # codeql[py/path-injection]
     response = FileResponse(path, stat_result=path.stat(), headers={"Cache-Control": keep})
     asked = request.headers.get("if-none-match")
     if asked and _same_tag(asked, response.headers["etag"]):
@@ -536,7 +539,12 @@ def _mount_web_ui(app: FastAPI) -> None:
         if path == "api" or path.startswith("api/"):
             raise HTTPException(status_code=404, detail=words.tr("Not found"))
         if path:
+            # Reviewed (CodeQL path-injection): the asked-for path is resolved, then used only when it's
+            # a file inside the built website's folder (root in its parents) and not index.html itself.
+            # Anything else gets the page, as any unknown address does.
+            # codeql[py/path-injection]
             candidate = (STATIC_DIR / path).resolve()
+            # codeql[py/path-injection]
             if candidate.is_file() and root in candidate.parents and candidate != index.resolve():
                 return _file(request, candidate, FILE_CACHE)
         return _page(request, index)

@@ -101,6 +101,9 @@ class FakeNavidrome:
         params = dict(request.url.params)
         view = request.url.path.removeprefix("/rest/").removesuffix(".view")
         self.calls.append((view, {k: v for k, v in params.items() if k not in ("t", "s")}))
+        # Reviewed (CodeQL weak-sensitive-data-hashing): the tests' stand-in Navidrome checks a
+        # made-up password the way Subsonic's own sign-in scheme does (md5 of it and the salt).
+        # codeql[py/weak-sensitive-data-hashing]
         token = hashlib.md5((PASSWORD + params.get("s", "")).encode()).hexdigest()  # noqa: S324
         if params.get("u") != USER or params.get("t") != token or "p" in params:
             return self.fail(40, "Wrong username or password")

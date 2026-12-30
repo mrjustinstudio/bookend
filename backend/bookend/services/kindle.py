@@ -41,7 +41,9 @@ SETTINGS = (
 )
 SECRETS = ("smtp_password",)
 SECURITY = ("starttls", "ssl", "none")
-EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# Up to 64 letters before the @, then names with one dot between each: no two
+# parts can take the same letters, so checking a long string stays quick.
+EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s.]{1,63}(?:\.[^@\s.]{1,63})+$")
 # Amazon's Send-to-Kindle addresses: name@kindle.com, or name@free.kindle.com
 # (delivered over Wi-Fi only).
 KINDLE_DOMAINS = ("kindle.com", "free.kindle.com")
@@ -113,6 +115,7 @@ def mail_ready(s: dict) -> bool:
 
 
 def email_ok(address: str | None) -> bool:
+    # The length first, so the pattern never sees a long string.
     return bool(address and len(address) <= 255 and EMAIL.match(address))
 
 

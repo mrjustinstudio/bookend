@@ -327,6 +327,15 @@ describe('format', () => {
     expect(progressLabel({ progress: { fraction: 0, ebook_fraction: 0.4, finished: false } })).toBe('40% read');
     expect(progressLabel({ progress: null })).toBeNull();
     expect(plainText('a<br>b &amp; c')).toBe('a\nb & c');
+    expect(plainText('<p>One</p><p>Two <b>bold</b></p>')).toBe('One\n\nTwo bold');
+    expect(plainText('a<BR/>b< br >c')).toBe('a\nb\nc');
+    // Turned back once only: written-out entities stay written out.
+    expect(plainText('Fish &amp;lt;3 &amp;amp; chips')).toBe('Fish &lt;3 &amp; chips');
+    expect(plainText('&lt;i&gt;not a tag&lt;/i&gt;')).toBe('<i>not a tag</i>');
+    // No tag comes out of what's left after a tag is dropped.
+    expect(plainText('<scr<script>ipt>alert(1)')).toBe('ipt>alert(1)');
+    expect(plainText('1 < 2')).toBe('1 < 2');
+    expect(plainText(null)).toBe('');
     expect(withWidth('/x?v=1', 400)).toBe('/x?v=1&width=400');
     expect(withWidth('/x', 400)).toBe('/x?width=400');
   });

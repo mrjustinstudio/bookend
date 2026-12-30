@@ -5,6 +5,7 @@ or file paths. Made-up people and values only."""
 from __future__ import annotations
 
 import logging
+import time
 
 from bookend.config import settings
 from bookend.db import SessionLocal
@@ -38,6 +39,30 @@ def test_scrub_takes_out_addresses_paths_and_keys():
     assert s(None, []) == ""
 
 
+def test_a_very_long_line_is_cut_before_the_patterns_run():
+    # Some patterns take time that grows with the square of a line's length on odd text like
+    # this (about 2.7 s for 8,000 letters here, minutes for 100,000). Cut first, it's quick.
+    start = time.perf_counter()
+    out = diagnostics.scrub("a." * 50_000, [])
+    assert time.perf_counter() - start < 1.0
+    assert len(out) <= diagnostics.LINE_MAX
+
+
+def test_the_cut_drops_the_word_it_goes_through():
+    cut = diagnostics._cut
+    assert cut("short", 10) == "short"
+    assert cut("aa bb cc", 5) == "aa bb"
+    assert cut("aa bbbb cc", 5) == "aa"
+    assert cut("aaaaaaa", 3) == ""
+    # Half a key at the cut would be too short to look like one. Here what comes before it
+    # shrinks to under LINE_MAX letters, so the half would show if it were kept.
+    name = "p" * 100
+    head = " ".join([name] * 19) + " " + "q" * 70 + " "
+    assert len(head) == 1990
+    out = diagnostics.scrub(head + "Zx9" * 10 + " the end", [name])
+    assert out == "[private] " * 19 + "q" * 70
+
+
 def test_the_report_leaves_out_what_is_private(client, root, kid, monkeypatch):
     # client: the app running, so its log buffer takes the warnings below.
     monkeypatch.setattr(settings, "kavita_url", "http://kavita.home.test:5000")
@@ -51,6 +76,9 @@ def test_the_report_leaves_out_what_is_private(client, root, kid, monkeypatch):
     log = logging.getLogger("bookend.test")
     log.warning("kid couldn't open %s from 192.168.1.50", settings.data_dir / "bookend.db")
     log.warning("Kavita at kavita.home.test:5000 turned down %s", KAVITA_KEY)
+    # Reviewed (CodeQL clear-text-logging-sensitive-data): on purpose. The test logs a made-up
+    # password into the test's own log so it can prove the diagnostics hide it.
+    # codeql[py/clear-text-logging-sensitive-data]
     log.warning("mail as family-mail@example.org with %s failed for kid_reads@kindle.com", MAIL_PASSWORD)
     log.warning("BookLore at booklore.home.test:6060 said no")
 

@@ -42,12 +42,14 @@ class HealthAnswer(BaseModel):
 @router.get(
     "/health",
     response_model=HealthAnswer,
-    responses={503: {"model": HealthAnswer, "description": "Not working: ok is false"}},
+    responses={503: {"model": HealthAnswer, "description": "Bookend can't use its database: ok is false"}},
 )
 def health(request: Request) -> JSONResponse:
-    """Open to everyone, for Docker and Synology health checks: ok when the
-    database and Audiobookshelf answer, and 503 when either doesn't."""
-    ok = request.app.state.health.ok(abs_transport(request))
+    """Open to everyone, for Docker and Synology health checks: ok while
+    Bookend and its database work, and 503 when the database doesn't answer.
+    A server Bookend connects to being off doesn't count (System > Status
+    shows it): restarting Bookend wouldn't fix it."""
+    ok = request.app.state.health.ok()
     return JSONResponse({"ok": ok, "version": __version__}, status_code=200 if ok else 503)
 
 
@@ -60,6 +62,11 @@ def status(
     and mail as saved, whether all is well, and
     what System > Status shows about the server itself."""
     if not account.is_admin:
+        # Reviewed (CodeQL stack-trace-exposure): the text is str() of AbsError, BindarrError or
+        # NotConnected, which only ever hold Bookend's own sentences (tr(...)), never a library's
+        # exception or a trace; Audiobookshelf's own words stay in AbsError.body.
+        # tests/test_security.py checks every raise of them.
+        # codeql[py/stack-trace-exposure]
         return {
             "app": "Bookend",
             "version": __version__,
@@ -139,6 +146,9 @@ def download_log_file(name: str, _: Account = Depends(require_admin)) -> FileRes
     p = logbuffer.file_path(name)
     if p is None:
         raise HTTPException(status_code=404, detail=tr("No such log file"))
+    # Reviewed (CodeQL path-injection): logbuffer.file_path only gives a path for a log file's
+    # own name in the log folder (FILE_NAME_RE), and None for anything else.
+    # codeql[py/path-injection]
     return FileResponse(p, media_type="text/plain; charset=utf-8", filename=name)
 
 

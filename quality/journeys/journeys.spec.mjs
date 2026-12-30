@@ -124,7 +124,8 @@ test.describe('Robin, the admin', () => {
     await page.goto('/podcasts/show/item-pod-science');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Science Hour');
     await checkA11y(page, 'a podcast');
-    await page.getByRole('button', { name: 'Play Comets' }).click();
+    // Play the first time; Carry on once an earlier project (light, dark, phone) left a place.
+    await page.getByRole('button', { name: /^(Play|Carry on) Comets$/ }).click();
     await expect(page.getByRole('button', { name: 'Pause Comets' })).toBeVisible();
     await page.getByRole('link', { name: 'Open the player: Comets' }).click();
     await expect(page).toHaveURL(/\/player$/);

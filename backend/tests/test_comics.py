@@ -20,7 +20,7 @@ def let_see_comics(username: str, value: bool | None = True):
 
 
 def test_the_kavita_key_is_checked(root, kavita_server):
-    r = root.put("/api/admin/connections/kavita", json={"key": "wrongKey123456"})
+    r = root.put("/api/admin/connections/kavita", json={"key": "wrong-key-here"})
     assert r.status_code == 422
     assert r.json()["detail"] == "Kavita turned this key down. Check it was copied whole."
     kavita = connect(root)

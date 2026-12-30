@@ -1,11 +1,12 @@
 """Print CodeQL's findings and fail on any that nobody has reviewed.
 
 Run from the repository root after codeql-action/analyze wrote its SARIF
-files to codeql-results/. A finding counts as reviewed when the line right
-above it is `# codeql[<rule>]` (or `// codeql[<rule>]`), with the reason in
-a comment above that. GitHub reads those comments only on its code-scanning
-page, and security.yml doesn't upload there, so this script reads them.
-Copied from The Vault.
+files to codeql-results/. A finding counts as reviewed when `# codeql[<rule>]`
+(or `// codeql[<rule>]`) is one of the comment lines right above it, with the
+reason in a comment above that. Other comments may sit between, such as a
+`# nosemgrep:` line, which Semgrep needs right above the line too. GitHub
+reads those comments only on its code-scanning page, and security.yml
+doesn't upload there, so this script reads them. Copied from The Vault.
 """
 
 # ruff: noqa: T201 -- a CI script: it prints its findings.
@@ -14,6 +15,19 @@ import glob
 import json
 import sys
 from pathlib import Path
+
+
+def reviewed(lines: list[str], line: int, rule: str) -> bool:
+    """Whether the comment lines right above `line` (counted from 1) hold the
+    rule's marker."""
+    marks = (f"# codeql[{rule}]", f"// codeql[{rule}]")
+    n = line - 2
+    while n >= 0 and lines[n].strip().startswith(("#", "//")):
+        if lines[n].strip() in marks:
+            return True
+        n -= 1
+    return False
+
 
 new = 0
 for sarif in sorted(glob.glob("codeql-results/*.sarif")):
@@ -25,11 +39,10 @@ for sarif in sorted(glob.glob("codeql-results/*.sarif")):
             where = result["locations"][0]["physicalLocation"]
             path, line = where["artifactLocation"]["uri"], where["region"]["startLine"]
             lines = Path(path).read_text(encoding="utf-8").splitlines()
-            above = lines[line - 2].strip() if line >= 2 else ""
-            reviewed = above in (f"# codeql[{rule}]", f"// codeql[{rule}]")
+            ok = reviewed(lines, line, rule)
             message = " ".join(result["message"]["text"].split())
-            print(f"{'reviewed' if reviewed else 'NEW'} {rule}: {message} ({path}:{line})")
-            new += not reviewed
+            print(f"{'reviewed' if ok else 'NEW'} {rule}: {message} ({path}:{line})")
+            new += not ok
 
 print(f"New CodeQL findings: {new}")
 sys.exit(1 if new else 0)

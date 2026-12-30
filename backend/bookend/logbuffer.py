@@ -252,4 +252,7 @@ def file_path(name: str) -> Path | None:
     if d is None or not FILE_NAME_RE.match(name or ""):
         return None
     p = d / name
+    # Reviewed (CodeQL path-injection): the name matched FILE_NAME_RE above (bookend.log or
+    # bookend.log.N, nothing else), so the path stays in the log folder.
+    # codeql[py/path-injection]
     return p if p.is_file() else None

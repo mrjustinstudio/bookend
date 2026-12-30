@@ -1,9 +1,12 @@
-# gitleaks findings that were checked by hand (2026-12-30, quality.yml run 52740148381).
-# All three are made-up values in tests (a Bindarr key and a wrong Kavita key) that only
-# ever reach the tests' own stand-ins. They are in the public history, so each is listed by
-# its exact fingerprint (commit:file:rule:line). The test folders are not left out: anything
-# new there is still checked. backend/tests/test_system.py now uses a value that doesn't
-# look like a key, so later commits add nothing here.
+# gitleaks findings that were checked by hand: made-up values in tests (a Bindarr key, a
+# wrong Kavita key, a key for the address tests) that only ever reach the tests' own stand-ins.
+# They are in the public history, so each is listed by its exact fingerprint
+# (commit:file:rule:line). The test folders are not left out: anything new there is still
+# checked. Each of these lines now holds a value that doesn't look like a key, so later
+# commits add nothing here.
+# quality.yml run 52740148381 (2026-12-30):
 0600c836c772880e59a558609bac2583f383500c:backend/tests/test_comics.py:generic-api-key:22
 0600c836c772880e59a558609bac2583f383500c:backend/tests/test_collections.py:generic-api-key:301
 6d1efc2b48ed29534a78bd72d4814161f83a9fb1:backend/tests/test_system.py:generic-api-key:81
+# The second run, on a66132b (2026-12-30):
+a66132b33b323d1718ddebde3814bd119c39b85d:backend/tests/test_addresses.py:generic-api-key:87

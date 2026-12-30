@@ -6709,7 +6709,7 @@
           "System"
         ],
         "summary": "Health check",
-        "description": "Open to everyone. 200 with ok true while Bookend's database and Audiobookshelf answer; 503 with ok false when either doesn't. Also gives the version.",
+        "description": "Open to everyone. 200 with ok true while Bookend and its database work; 503 with ok false when the database doesn't answer or Bookend can't open it. Audiobookshelf and the other servers don't count here (System > Status shows them). Also gives the version.",
         "operationId": "getHealth",
         "security": [],
         "responses": {
@@ -6724,7 +6724,7 @@
             }
           },
           "503": {
-            "description": "Not working: ok is false",
+            "description": "Bookend can't use its database: ok is false",
             "content": {
               "application/json": {
                 "schema": {
