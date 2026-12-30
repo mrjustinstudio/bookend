@@ -30,6 +30,7 @@ from typing import Any
 
 import httpx
 
+from ..words import tr
 from .abs import AbsAuthError, AbsClient, AbsError
 from .library import cover_url, libraries
 
@@ -174,16 +175,18 @@ def _seconds(ms: Any, sec: Any = None) -> float:
 def _audible(data: Any) -> dict:
     """Audnexus's answer, as passed on by ABS, in Bookend's words."""
     if not isinstance(data, dict):
-        raise ChapterProblem("Audiobookshelf sent something Bookend didn't expect.", 502)
+        raise ChapterProblem(tr("Audiobookshelf sent something Bookend didn't expect."), 502)
     error = str(data.get("error") or "")
     if error == "Invalid ASIN":
-        raise ChapterProblem("That ASIN isn't right: it's 10 letters and numbers, like B08G9PRS1K.", 422)
+        raise ChapterProblem(tr("That ASIN isn't right: it's 10 letters and numbers, like B08G9PRS1K."), 422)
     if error == "Invalid region":
-        raise ChapterProblem("Audible doesn't have that region.", 422)
+        raise ChapterProblem(tr("Audible doesn't have that region."), 422)
     if error:
         raise ChapterProblem(
-            "Audible's chapters weren't found for that ASIN in that region. "
-            "Check the ASIN, try another region, or match the book in Audiobookshelf.",
+            tr(
+                "Audible's chapters weren't found for that ASIN in that region. "
+                "Check the ASIN, try another region, or match the book in Audiobookshelf."
+            ),
             404,
         )
     chapters = []
@@ -198,7 +201,7 @@ def _audible(data: Any) -> dict:
         )
     chapters.sort(key=lambda c: c["start"])
     if not chapters:
-        raise ChapterProblem("Audible's list for that ASIN has no chapters.", 404)
+        raise ChapterProblem(tr("Audible's list for that ASIN has no chapters."), 404)
     length = _seconds(data.get("runtimeLengthMs"), data.get("runtimeLengthSec"))
     return {
         "chapters": chapters,
@@ -233,9 +236,9 @@ def _percent_off(file_length: float, expected: float) -> float | None:
 
 def _ask_audible(abs_: AbsClient, asin: str, region: str) -> dict:
     if not ASIN.match(asin):
-        raise ChapterProblem("That ASIN isn't right: it's 10 letters and numbers, like B08G9PRS1K.", 422)
+        raise ChapterProblem(tr("That ASIN isn't right: it's 10 letters and numbers, like B08G9PRS1K."), 422)
     if region not in REGIONS:
-        raise ChapterProblem("Audible doesn't have that region.", 422)
+        raise ChapterProblem(tr("Audible doesn't have that region."), 422)
     return _audible(abs_.get("/api/search/chapters", asin=asin, region=region))
 
 
@@ -245,7 +248,7 @@ def preview(abs_: AbsClient, item_id: str, asin: str | None = None, region: str 
     saved."""
     book = book_now(abs_, item_id)
     if not book["has_audio"]:
-        raise ChapterProblem("This book has no audio, so it has no chapters to find.", 409)
+        raise ChapterProblem(tr("This book has no audio, so it has no chapters to find."), 409)
     asin = clean_asin(asin) or book["asin"] or ""
     out: dict[str, Any] = {
         "book": book,
@@ -267,7 +270,7 @@ def preview(abs_: AbsClient, item_id: str, asin: str | None = None, region: str 
     duration = book["duration"]
     if duration <= 0:
         raise ChapterProblem(
-            "Audiobookshelf doesn't know how long this book is yet. Scan it there first.", 409
+            tr("Audiobookshelf doesn't know how long this book is yet. Scan it there first."), 409
         )
     as_is = fit(found["chapters"], duration)
     ways = {
@@ -341,7 +344,7 @@ def matches(
     the ones the admin typed), each with its length next to the file's. The
     closest in length is suggested. Nothing is saved."""
     if region not in REGIONS:
-        raise ChapterProblem("Audible doesn't have that region.", 422)
+        raise ChapterProblem(tr("Audible doesn't have that region."), 422)
     book = book_now(abs_, item_id)
     title = (title or "").strip() or book["title"]
     author = (author if author is not None else book["author"] or "").strip()
@@ -354,7 +357,7 @@ def matches(
     except AbsError as e:
         if e.status is not None and e.status >= 500:
             raise ChapterProblem(
-                "Audible's search didn't answer. Try again in a moment, or type the ASIN.", 502
+                tr("Audible's search didn't answer. Try again in a moment, or type the ASIN."), 502
             ) from None
         raise
     rows: list[dict] = []
@@ -382,7 +385,7 @@ def audible_cover(name: str, transport: httpx.BaseTransport | None = None) -> tu
     picture address is fetched, redirects aren't followed, and only a
     picture under 3 MB is passed on."""
     if not re.fullmatch(COVER_NAME, name):
-        raise ChapterProblem("There's no such picture.", 404)
+        raise ChapterProblem(tr("There's no such picture."), 404)
     try:
         with (
             httpx.Client(
@@ -395,14 +398,14 @@ def audible_cover(name: str, transport: httpx.BaseTransport | None = None) -> tu
         ):
             kind = r.headers.get("content-type", "").split(";")[0].strip().lower()
             if r.status_code != 200 or kind not in COVER_TYPES:
-                raise ChapterProblem("Audible doesn't have that picture.", 404)
+                raise ChapterProblem(tr("Audible doesn't have that picture."), 404)
             body = bytearray()
             for chunk in r.iter_bytes():
                 body += chunk
                 if len(body) > MAX_COVER_BYTES:
-                    raise ChapterProblem("That picture is too big.", 502)
+                    raise ChapterProblem(tr("That picture is too big."), 502)
     except httpx.HTTPError:
-        raise ChapterProblem("Audible's picture didn't load.", 502) from None
+        raise ChapterProblem(tr("Audible's picture didn't load."), 502) from None
     return bytes(body), kind
 
 
@@ -423,13 +426,16 @@ def write(abs_: AbsClient, item_id: str, chapters: list[dict]) -> dict:
     except AbsError as e:
         if e.status == 403:
             raise ChapterProblem(
-                "Your Audiobookshelf account isn't allowed to change books. In Audiobookshelf, "
-                "turn on “Can Update” for it (Settings, then Users).",
+                tr(
+                    "Your Audiobookshelf account isn't allowed to change books. In Audiobookshelf, "
+                    "turn on “Can Update” for it (Settings, then Users)."
+                ),
                 403,
             ) from None
         if e.status in (400, 500):
             raise ChapterProblem(
-                "Audiobookshelf wouldn't take chapters for this book. It may be missing its audio files.", 502
+                tr("Audiobookshelf wouldn't take chapters for this book. It may be missing its audio files."),
+                502,
             ) from None
         raise
 
@@ -453,14 +459,14 @@ def save(
     audible = shown["audible"]
     if audible is None:
         raise ChapterProblem(
-            shown["problem"] or "Type the book's ASIN first.", shown["problem_status"] or 422
+            shown["problem"] or tr("Type the book's ASIN first."), shown["problem_status"] or 422
         )
     way = audible["ways"].get("no_intro" if no_intro else "as_is")
     if way is None:
-        raise ChapterProblem("Audible's list for this book has no intro to leave out.", 422)
+        raise ChapterProblem(tr("Audible's list for this book has no intro to leave out."), 422)
     chapters = way["chapters"]
     if len(chapters) != expect:
-        raise ChapterProblem("Audible's list has changed since you looked. Look again, then save.", 409)
+        raise ChapterProblem(tr("Audible's list has changed since you looked. Look again, then save."), 409)
     answer = write(abs_, item_id, chapters)
     log.info(
         "Chapters saved for %s by %s: %d from Audible (%s, %s%s)",

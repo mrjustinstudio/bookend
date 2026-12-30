@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { N, t } from '../i18n.js';
 
 // How every search shows it's working, the same in all of our apps. Pressing
 // Search always takes the old answer away at once (the results, "Nothing
@@ -8,12 +9,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 // With reduced motion on, nothing moves and the words stay.
 
 export const SLOW_MS = 8000;
-export const SLOW_LINE = 'Still looking. Some searches take a little longer.';
+export const SLOW_LINE = N('Still looking. Some searches take a little longer.');
 // The spinner stays at least this long, so even an instant answer is seen to be new.
 export const LEAST_MS = 400;
 
 // What a search by title and author is called in its messages.
-export const bookWords = (title, author) => (author ? `${title} by ${author}` : title);
+export const bookWords = (title, author) => (author ? t('{title} by {author}', { title, author }) : title);
 
 // Runs searches so that only the newest one's answer is used. Gives back:
 //   turn: 0 when nothing is being looked for, else the search's number.
@@ -61,6 +62,63 @@ export function useSearching() {
   return { turn: now.turn, words: now.words, searching: now.turn > 0, run, stop };
 }
 
+// Search as you type (DESIGN-RULES C6), the same as Requestarr: a search
+// starts about 300 ms after typing pauses, from 2 letters. Enter or the
+// button searches at once, also for the same words again, and for one letter.
+// Fewer than 2 letters takes the answer away.
+export const MIN_LETTERS = 2;
+export const PAUSE_MS = 300;
+
+export const tidy = (words) => (words || '').trim().replace(/\s+/g, ' ');
+
+// `start(words, { least })` searches (whoever it is takes the old answer away
+// first); `clear()` takes the answer away. Gives back `typed(value)`, for each
+// change in the box, `now(value)`, for Enter and the button, and `cancel()`,
+// for when the page empties the box itself (a search on its way still ends).
+export function useTypeToSearch(start, clear, pause = PAUSE_MS) {
+  const timer = useRef(null);
+  const asked = useRef('');
+  const calls = useRef({ start, clear });
+  useEffect(() => {
+    calls.current = { start, clear };
+  });
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const typed = useCallback((value) => {
+    clearTimeout(timer.current);
+    const words = tidy(value);
+    if (words.length < MIN_LETTERS) {
+      if (asked.current) {
+        asked.current = '';
+        calls.current.clear();
+      }
+      return;
+    }
+    timer.current = setTimeout(() => {
+      // The same words again (a space added, say) aren't looked for twice.
+      if (words.toLowerCase() === asked.current) return;
+      asked.current = words.toLowerCase();
+      // Nobody pressed a button, so no wait to show the spinner.
+      calls.current.start(words, { least: 0 });
+    }, pause);
+  }, [pause]);
+
+  const now = useCallback((value) => {
+    clearTimeout(timer.current);
+    const words = tidy(value);
+    if (!words) return;
+    asked.current = words.toLowerCase();
+    calls.current.start(words, {});
+  }, []);
+
+  const cancel = useCallback(() => {
+    clearTimeout(timer.current);
+    asked.current = '';
+  }, []);
+
+  return { typed, now, cancel };
+}
+
 export function Spinner() {
   return (
     <span aria-hidden="true" data-testid="spinner"
@@ -70,10 +128,10 @@ export function Spinner() {
 
 // A search's button. It stays pressable while searching, so other words can be
 // looked for without waiting.
-export function SearchButton({ searching, className = 'btn', type = 'submit', children = 'Search', ...rest }) {
+export function SearchButton({ searching, className = 'btn', type = 'submit', children = t('Search'), ...rest }) {
   return (
     <button {...rest} type={type} className={`${className} gap-2`}>
-      {searching ? <><Spinner />Searching…</> : children}
+      {searching ? <><Spinner />{t('Searching…')}</> : children}
     </button>
   );
 }
@@ -91,8 +149,8 @@ export function SearchingNote({ search: { turn, words } }) {
   const on = turn > 0;
   return (
     <div aria-live="polite" className={on ? 'text-sm break-words text-zinc-400' : 'sr-only'}>
-      {on && <p>{words ? `Searching for “${words}”` : 'Searching…'}</p>}
-      {on && slowTurn === turn && <p>{SLOW_LINE}</p>}
+      {on && <p>{words ? t('Searching for “{words}”', { words }) : t('Searching…')}</p>}
+      {on && slowTurn === turn && <p>{t(SLOW_LINE)}</p>}
     </div>
   );
 }
@@ -101,7 +159,7 @@ export function SearchingNote({ search: { turn, words } }) {
 export function NothingFound({ words, children }) {
   return (
     <p className="text-sm break-words text-zinc-400">
-      {`Nothing found for “${words}”.`}{children && ' '}{children}
+      {t('Nothing found for “{words}”.', { words })}{children && ' '}{children}
     </p>
   );
 }
@@ -142,6 +200,50 @@ const SHAPES = {
           <Words className="w-1/2" />
           <Words className="w-1/3" />
         </div>
+      </div>
+    ),
+  },
+  // Home's shelves: a heading over a row of covers, three times.
+  shelves: {
+    count: 3,
+    box: 'space-y-8',
+    One: () => (
+      <div className="space-y-3">
+        <Words className="h-4 w-40" />
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-4 overflow-hidden" style={{ maxHeight: '14rem' }}>
+          {Array.from({ length: 6 }, (_, i) => <Card key={i} cover="aspect-square" />)}
+        </div>
+      </div>
+    ),
+  },
+  // A title's page: the big cover beside its title, people and buttons.
+  title: {
+    count: 1,
+    box: '',
+    One: () => (
+      <div className="flex flex-col gap-6 sm:flex-row">
+        <Box className="aspect-square w-48 shrink-0 self-center sm:self-start" />
+        <div className="flex-1 space-y-3 py-1">
+          <Words className="h-6 w-2/3" />
+          <Words className="w-1/3" />
+          <Words className="w-1/4" />
+          <div className="flex gap-2 pt-3"><Box className="h-11 w-28" /><Box className="h-11 w-28" /><Box className="h-11 w-28" /></div>
+          <Words className="mt-4 w-full" />
+          <Words className="w-11/12" />
+          <Words className="w-4/5" />
+        </div>
+      </div>
+    ),
+  },
+  // Settings-like cards in a grid.
+  cards: {
+    count: 2,
+    box: 'grid gap-4 lg:grid-cols-2',
+    One: () => (
+      <div className="card space-y-3">
+        <Words className="h-4 w-1/3" />
+        <Words className="w-2/3" />
+        <Box className="h-24 w-full" />
       </div>
     ),
   },

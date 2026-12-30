@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { N, labels, t } from '../i18n.js';
 
 // How the readers look, as the server's defaults have it. The Settings page
 // and the reader's settings panel (the gear) change them; they're saved with
@@ -15,6 +16,7 @@ export const READER_DEFAULTS = {
   layout: 'pages',
   comic_fit: 'screen',
   comic_direction: 'auto',
+  comic_spread: 'auto',
 };
 
 // What the reader's settings panel changes: all of the reader settings. With
@@ -29,6 +31,7 @@ export const CHOICES = {
   layout: ['pages', 'scroll'],
   comic_fit: ['screen', 'width', 'height'],
   comic_direction: ['auto', 'ltr', 'rtl'],
+  comic_spread: ['auto', 'single', 'double'],
 };
 // Lowest, highest, and the step values are rounded to.
 export const RANGES = { text_size: [70, 250, 1], line_spacing: [1, 2.5, 0.05], warmth: [0, 100, 1], dim: [0, 80, 1] };
@@ -83,6 +86,9 @@ export function useReaderSettings() {
   const [account, setAccount] = useState(READER_DEFAULTS);
   const [device, setDevice] = useState(readDeviceLooks);
   const [saveError, setSaveError] = useState(null);
+  // Whether the account's own settings have come (or couldn't): until then
+  // the defaults stand in, which can show a different page layout.
+  const [loaded, setLoaded] = useState(false);
   const pending = useRef(null);
   const timer = useRef(null);
 
@@ -93,7 +99,8 @@ export function useReaderSettings() {
         // A change made while this loaded still wins.
         if (live && r && r.reader) setAccount({ ...READER_DEFAULTS, ...r.reader, ...(pending.current || {}) });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => live && setLoaded(true));
     return () => {
       live = false;
     };
@@ -107,7 +114,7 @@ export function useReaderSettings() {
     if (!reader) return;
     api('/me/settings', { method: 'PATCH', body: { reader } })
       .then(() => setSaveError(null))
-      .catch((e) => setSaveError(e.message || 'Couldn’t save that.'));
+      .catch((e) => setSaveError(e.message || t('Couldn’t save that.')));
   }, []);
 
   // Whatever is still waiting is saved when the reader closes.
@@ -146,12 +153,25 @@ export function useReaderSettings() {
     [settings],
   );
 
-  return { settings, change, thisDevice: Boolean(device), setThisDeviceOnly, saveError };
+  return { settings, change, thisDevice: Boolean(device), setThisDeviceOnly, saveError, loaded };
 }
 
 // Which way pages go: right to left for manga unless the person chose.
-export function rightToLeft(direction, manga) {
+// The page order: the series' own (chosen per series, "ltr" or "rtl") wins
+// over the reader setting, whose Auto means right to left for manga.
+export function rightToLeft(direction, manga, seriesDirection = 'auto') {
+  if (seriesDirection === 'rtl' || seriesDirection === 'ltr') return seriesDirection === 'rtl';
   return direction === 'rtl' || (direction === 'auto' && Boolean(manga));
+}
+
+// The page order choices for one series: [value, words], the words translated when read.
+export const SERIES_DIRECTIONS = [
+  labels(['auto', N('My setting')]), labels(['ltr', N('Left to right')]), labels(['rtl', N('Right to left')]),
+];
+
+// Saves a series' page order for this person ("auto": back to the reader setting).
+export function saveSeriesDirection(seriesId, direction) {
+  return api(`/comics/series/${seriesId}/direction`, { method: 'PUT', body: { direction } });
 }
 
 // A tap at x in a box of this width: 'back', 'forward' or 'menu' (middle).

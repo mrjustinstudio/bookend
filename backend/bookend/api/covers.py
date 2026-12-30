@@ -15,7 +15,8 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import current_sign_in, require_admin
 from ..db import get_session
 from ..models import Account, SignIn
-from ..services import covers, everything
+from ..services import covers, everything, limits
+from ..words import tr
 from .common import as_this_person
 from .library import PICTURE_CACHE
 
@@ -36,7 +37,7 @@ class NewCover(BaseModel):
     @model_validator(mode="after")
     def one_of(self):
         if bool(self.found) == bool(self.link):
-            raise ValueError("Send either a found picture or a link.")
+            raise ValueError(tr("Send either a found picture or a link."))
         return self
 
 
@@ -79,6 +80,7 @@ def find_covers(
     """Cover pictures for this book (its own title and author unless others are given)."""
 
     def run(abs_):
+        limits.require_seen(abs_, item_id)  # its title and author are in the answer
         if title:
             t, a = title, author or ""
         else:
@@ -98,7 +100,7 @@ def find_covers(
 def show_found(token: Token, request: Request, _: SignIn = Depends(current_sign_in)) -> Response:
     url = covers.found_url(token)
     if url is None:
-        raise HTTPException(status_code=404, detail="That picture is gone. Search again.")
+        raise HTTPException(status_code=404, detail=tr("That picture is gone. Search again."))
     try:
         content, kind = covers.fetch(url, transport=getattr(request.app.state, "picture_transport", None))
     except covers.PictureError as e:
@@ -121,13 +123,13 @@ def set_cover(
     if body.found:
         url = covers.found_url(body.found)
         if url is None:
-            raise HTTPException(status_code=404, detail="That picture is gone. Search again.")
+            raise HTTPException(status_code=404, detail=tr("That picture is gone. Search again."))
     as_this_person(request, db, row, lambda abs_: abs_.post(f"/api/items/{item_id}/cover", {"url": url}))
     everything.forget()
     return {"ok": True}
 
 
-@router.post("/items/{item_id}/cover/upload")
+@router.post("/items/{item_id}/cover/upload", max_body_size=covers.MAX_PICTURE)
 async def upload_cover(
     item_id: Id,
     request: Request,
@@ -138,17 +140,17 @@ async def upload_cover(
     """Admins: a picture from their computer or phone (the request's body, at
     most 10 MB) becomes the book's cover in Audiobookshelf."""
     if int(request.headers.get("content-length") or 0) > covers.MAX_PICTURE:
-        raise HTTPException(status_code=413, detail="That picture is bigger than 10 MB.")
+        raise HTTPException(status_code=413, detail=tr("That picture is bigger than 10 MB."))
     chunks, size = [], 0
     async for chunk in request.stream():
         size += len(chunk)
         if size > covers.MAX_PICTURE:
-            raise HTTPException(status_code=413, detail="That picture is bigger than 10 MB.")
+            raise HTTPException(status_code=413, detail=tr("That picture is bigger than 10 MB."))
         chunks.append(chunk)
     content = b"".join(chunks)
     kind = covers.picture_kind(content)
     if kind is None:
-        raise HTTPException(status_code=415, detail="That isn't a picture (JPEG, PNG, WebP or GIF).")
+        raise HTTPException(status_code=415, detail=tr("That isn't a picture (JPEG, PNG, WebP or GIF)."))
     name = f"cover.{EXTENSIONS[kind]}"
     await run_in_threadpool(
         as_this_person,
@@ -204,7 +206,7 @@ def save_details(
     """Admins: correct a book's details in Audiobookshelf."""
     payload = media_body(body)
     if not payload["metadata"] and "tags" not in payload:
-        raise HTTPException(status_code=422, detail="Nothing to change.")
+        raise HTTPException(status_code=422, detail=tr("Nothing to change."))
     as_this_person(request, db, row, lambda abs_: abs_.patch(f"/api/items/{item_id}/media", payload))
     everything.forget()
     return {"ok": True}

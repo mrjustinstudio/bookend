@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import Connections from './pages/Connections.jsx';
 
@@ -44,7 +45,7 @@ function mockFetch(routes) {
 describe('the Connections page', () => {
   it('shows both keys as not added', async () => {
     mockFetch({ 'GET /api/admin/connections': NOTHING });
-    render(<Connections />);
+    render(<MemoryRouter><Connections /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Audiobookshelf admin key' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Kavita key' })).toBeInTheDocument();
     expect(screen.getAllByText('Not added')).toHaveLength(2);
@@ -59,7 +60,7 @@ describe('the Connections page', () => {
       'GET /api/admin/connections': NOTHING,
       'PUT /api/admin/connections/abs_admin': WORKING,
     });
-    render(<Connections />);
+    render(<MemoryRouter><Connections /></MemoryRouter>);
     const user = userEvent.setup();
     const box = await screen.findByLabelText('Paste the key', { selector: '#key-abs_admin' });
     expect(box).toHaveAttribute('type', 'password');
@@ -84,11 +85,11 @@ describe('the Connections page', () => {
       'PUT /api/admin/connections/abs_admin': () =>
         reply(422, { detail: "This key belongs to kid, who isn't an Audiobookshelf admin." }),
     });
-    render(<Connections />);
+    render(<MemoryRouter><Connections /></MemoryRouter>);
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText('Paste the key', { selector: '#key-abs_admin' }), 'kid-key-12345');
     await user.click(screen.getAllByRole('button', { name: 'Check and save' })[0]);
-    expect(await screen.findByRole('alert')).toHaveTextContent("isn't an Audiobookshelf admin");
+    expect(await screen.findByText(/isn't an Audiobookshelf admin/)).toHaveAttribute('role', 'alert');
   });
 
   it('checks again and removes a saved key', async () => {
@@ -101,12 +102,43 @@ describe('the Connections page', () => {
       'POST /api/admin/connections/abs_admin/check': broken,
       'DELETE /api/admin/connections/abs_admin': NOTHING,
     });
-    render(<Connections />);
+    render(<MemoryRouter><Connections /></MemoryRouter>);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Edit Audiobookshelf admin key' }));
     await user.click(screen.getByRole('button', { name: 'Check again' }));
     expect(await screen.findByText('Not working')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     expect(await screen.findAllByText('Not added')).toHaveLength(2);
+  });
+
+  it('connects Navidrome with an address, a user name and a password', async () => {
+    const navidrome = { ...empty('navidrome', 'Navidrome'), url: null, username: null };
+    const connected = {
+      ...navidrome,
+      saved: true,
+      ok: true,
+      saved_by: 'Robin',
+      saved_at: 1765400000,
+      checked_at: 1765400000,
+      url: 'https://music.example.com',
+      username: 'bookend',
+      detail: 'Works. Navidrome 0.66.0, signed in as bookend; 2 artists.',
+    };
+    const fetchMock = mockFetch({
+      'GET /api/admin/connections': { ...NOTHING, navidrome },
+      'PUT /api/admin/connections/navidrome': { ...NOTHING, navidrome: connected },
+    });
+    render(<MemoryRouter><Connections /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Navidrome' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Navidrome’s address'), 'https://music.example.com');
+    await user.type(screen.getByLabelText('User name'), 'bookend');
+    await user.type(screen.getByLabelText('Password'), 'not a real password');
+    const buttons = screen.getAllByRole('button', { name: 'Check and save' });
+    await user.click(buttons[buttons.length - 1]);
+    const put = fetchMock.mock.calls.find(([url, init]) => url === '/api/admin/connections/navidrome' && init.method === 'PUT');
+    expect(JSON.parse(put[1].body)).toEqual({ url: 'https://music.example.com', username: 'bookend', password: 'not a real password' });
+    expect(await screen.findByText('Works. Navidrome 0.66.0, signed in as bookend; 2 artists.')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('not a real password')).not.toBeInTheDocument();
   });
 });

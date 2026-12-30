@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ApiError, TIMED_OUT, api } from './api.js';
+import { ApiError, CANT_REACH, OFFLINE, ONLINE, TIMED_OUT, api } from './api.js';
 
 // A fetch that never answers until the page gives up on it.
 function never(init) {
@@ -57,4 +57,20 @@ it("an answer in time is unchanged, and the server's message still shows", async
   await expect(api('/admin/users')).rejects.toMatchObject({ status: 403, message: 'Admins only.' });
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) })));
   await expect(api('/system/health')).resolves.toEqual({ ok: true });
+});
+
+it("says Bookend can't be reached, never a raw \"Failed to fetch\", and tells the page", async () => {
+  const heard = [];
+  const off = () => heard.push('offline');
+  const on = () => heard.push('online');
+  window.addEventListener(OFFLINE, off);
+  window.addEventListener(ONLINE, on);
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+  await expect(api('/home')).rejects.toMatchObject({ status: 0, message: CANT_REACH, path: '/home' });
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 502, json: async () => ({ detail: 'Nope.' }) })));
+  await expect(api('/home')).rejects.toMatchObject({ status: 502 });
+  window.removeEventListener(OFFLINE, off);
+  window.removeEventListener(ONLINE, on);
+  // Any answer from Bookend, even an error, means it's back.
+  expect(heard).toEqual(['offline', 'online']);
 });

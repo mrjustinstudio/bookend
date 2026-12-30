@@ -122,13 +122,20 @@ describe('the Kindle address on My account', () => {
     mockFetch({ 'GET /api/me/kindle': { ...KINDLE, ready: false, sender: null } });
     render(<MemoryRouter><KindleCard user={{ is_admin: true }} /></MemoryRouter>);
     expect(await screen.findByText(/isn’t set up on this server yet/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Settings, Connections' })).toHaveAttribute('href', '/settings/connections');
+    expect(screen.getByRole('link', { name: 'Admin, Connections' })).toHaveAttribute('href', '/connections');
   });
 });
 
 function KindleButton({ book, user }) {
   const kindle = useSendToKindle(book, user);
-  return <div>{kindle.button}{kindle.note}</div>;
+  // The book page puts this item in its "…" menu; a plain button stands in here.
+  const item = kindle.item;
+  return (
+    <div>
+      {item && <button type="button" disabled={item.disabled} onClick={item.onSelect}>{item.label}</button>}
+      {kindle.note}
+    </div>
+  );
 }
 
 const EPUB = { id: 'b1', ebook: { format: 'epub', size: 512000, readable: true } };
@@ -148,6 +155,21 @@ describe('Send to Kindle on a book', () => {
     expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/items/b1/send-to-kindle' && init.method === 'POST')).toBe(true);
   });
 
+  it('says it is sending while it sends, since the book page’s menu has closed', async () => {
+    let answer;
+    mockFetch({
+      'GET /api/me/kindle': { ...KINDLE, address: 'reader@kindle.com' },
+      'POST /api/items/b1/send-to-kindle': () => new Promise((ok) => { answer = ok; }),
+    });
+    render(<MemoryRouter><KindleButton book={EPUB} user={READER} /></MemoryRouter>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Send to Kindle' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Sending to your Kindle…');
+    expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    answer(reply(200, { sent: true, to: 'reader@kindle.com' }));
+    expect(await screen.findByText(/Sent to reader@kindle\.com\./)).toBeInTheDocument();
+  });
+
   it('asks for the Kindle address first, without sending', async () => {
     const fetchMock = mockFetch({ 'GET /api/me/kindle': KINDLE });
     render(<MemoryRouter><KindleButton book={EPUB} user={READER} /></MemoryRouter>);
@@ -156,6 +178,32 @@ describe('Send to Kindle on a book', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Add your Kindle address on My account first.');
     expect(screen.getByRole('link', { name: 'Open My account' })).toHaveAttribute('href', '/account#kindle');
     expect(fetchMock.mock.calls.some(([url]) => url.includes('send-to-kindle'))).toBe(false);
+  });
+
+  it('links to My account when the server says the address is missing, in any language', async () => {
+    const problem = (status, detail, code) => Promise.resolve({
+      ok: false, status, json: () => Promise.resolve({ detail }),
+      headers: { get: (name) => (name === 'X-Bookend-Problem' ? code : null) },
+    });
+    mockFetch({
+      'GET /api/me/kindle': { ...KINDLE, address: 'reader@kindle.com' },
+      'POST /api/items/b1/send-to-kindle': () => problem(409, 'Füge zuerst deine Kindle-Adresse unter Mein Konto hinzu.', 'kindle-address'),
+    });
+    render(<MemoryRouter><KindleButton book={EPUB} user={READER} /></MemoryRouter>);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Send to Kindle' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Füge zuerst deine Kindle-Adresse');
+    expect(screen.getByRole('link', { name: 'Open My account' })).toHaveAttribute('href', '/account#kindle');
+  });
+
+  it('shows no My account link when mail isn’t set up on the server', async () => {
+    mockFetch({
+      'GET /api/me/kindle': { ...KINDLE, address: 'reader@kindle.com' },
+      'POST /api/items/b1/send-to-kindle': () => reply(409, { detail: 'Send to Kindle isn’t set up on this server yet. Ask whoever runs Bookend. (My account)' }),
+    });
+    render(<MemoryRouter><KindleButton book={EPUB} user={READER} /></MemoryRouter>);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Send to Kindle' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('isn’t set up on this server');
+    expect(screen.queryByRole('link', { name: 'Open My account' })).not.toBeInTheDocument();
   });
 
   it('explains files Kindle can’t take', async () => {

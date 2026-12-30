@@ -31,6 +31,7 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import hash_token
 from ..config import settings
 from ..models import ABS_ADMIN_TYPES, Account, SignIn, utcnow
+from ..words import keep, tr
 from .abs import AbsAuthError, AbsClient, AbsLogin, AbsStream
 
 log = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ class SignedOut(Exception):
     """This device's Audiobookshelf sign-in has ended; sign in again."""
 
 
-FIRST_RUN = (
+FIRST_RUN = keep(
     "Bookend isn't set up yet: an Audiobookshelf admin needs to sign in first. "
     "Everyone else can sign in after that."
 )
@@ -106,9 +107,9 @@ def sign_in(
     with _client(ip=ip, transport=transport) as abs_:
         login = abs_.login(username, password)
     if not login.user["id"] or not login.user["is_active"]:
-        raise AbsAuthError("Audiobookshelf turned down the sign-in.", 401)
+        raise AbsAuthError(tr("Audiobookshelf turned down the sign-in."), 401)
     if login.user["type"] not in ABS_ADMIN_TYPES and first_run(db):
-        raise NotSetUpError(FIRST_RUN)
+        raise NotSetUpError(tr(FIRST_RUN))
     account = _update_account(db, login.user)
     account.last_login_at = utcnow()
     token = secrets.token_urlsafe(32)

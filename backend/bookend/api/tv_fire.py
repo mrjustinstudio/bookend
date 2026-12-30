@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from ..auth import current_account
 from ..config import settings
 from ..models import Account
+from ..words import keep, tr
 
 router = APIRouter(prefix="/tv", tags=["tv"])
 
@@ -29,19 +30,22 @@ router = APIRouter(prefix="/tv", tags=["tv"])
 # dots or slashes, so it never leaves the films' folder).
 FIRE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 FIRE_FOLDER = Path("tv") / "fires"
-NO_FILM = "There's no film for that fireplace on this server yet."
+NO_FILM = keep("There's no film for that fireplace on this server yet.")
 
 
 def fire_path(name: str) -> Path:
     return settings.data_dir / FIRE_FOLDER / f"{name}.mp4"
 
 
-@router.api_route("/fires/{name}", methods=["GET", "HEAD"])
+@router.get("/fires/{name}")
+# HEAD answers too, as before; it's left out of the API description so the two
+# don't share one name there.
+@router.head("/fires/{name}", include_in_schema=False)
 def fire_film(name: str, _: Account = Depends(current_account)) -> FileResponse:
     if not FIRE_NAME.fullmatch(name):
-        raise HTTPException(status_code=404, detail=NO_FILM)
+        raise HTTPException(status_code=404, detail=tr(NO_FILM))
     p = fire_path(name)
     if not p.is_file():
-        raise HTTPException(status_code=404, detail=NO_FILM)
+        raise HTTPException(status_code=404, detail=tr(NO_FILM))
     # A day in the TV's cache: the films rarely change.
     return FileResponse(p, media_type="video/mp4", headers={"Cache-Control": "private, max-age=86400"})

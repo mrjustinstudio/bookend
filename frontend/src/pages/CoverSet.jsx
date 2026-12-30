@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../api.js';
+import { t, tp } from '../i18n.js';
 import { Cover } from '../components/BookCard.jsx';
+import { Loading, Problem } from '../components/States.jsx';
 
 // Files in the order a person would number them: "2.jpg" before "10.jpg".
 export function inOrder(files) {
@@ -46,7 +48,7 @@ export default function CoverSet() {
   useEffect(() => {
     api(path)
       .then(setData)
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e));
   }, [path]);
 
   const books = useMemo(() => (data ? data.items || data.books || [] : []), [data]);
@@ -60,7 +62,7 @@ export default function CoverSet() {
     let n = 0;
     for (const p of using) {
       n += 1;
-      setDone(`Saving ${n} of ${using.length}…`);
+      setDone(t('Saving {n} of {total}…', { n, total: using.length }));
       try {
         await api(`/pictures?${new URLSearchParams({ target: targetOf(p.book), choose: 'true' })}`, { method: 'POST', file: p.file });
       } catch (e) {
@@ -68,26 +70,26 @@ export default function CoverSet() {
       }
     }
     setProblems(failed);
-    setDone(`${using.length - failed.length} of ${using.length} covers changed.`);
+    // English says "covers" even for one ("1 of 1 covers changed.").
+    setDone(tp(using.length, '{done} of {n} covers changed.', '{done} of {n} covers changed.', { done: using.length - failed.length }));
     setBusy(false);
     if (!failed.length) setFiles([]);
     api(path).then(setData).catch(() => {});
   }
 
-  if (error) return <p role="alert" className="text-sm text-red-400">{error}</p>;
-  if (!data) return <p className="text-sm text-zinc-400">Loading…</p>;
+  if (error) return <Problem error={error} />;
+  if (!data) return <Loading shape="pictures" />;
   const name = data.name || data.title || '';
   return (
     <div className="max-w-4xl space-y-4">
       <p className="text-sm"><Link className="text-zinc-400 hover:text-sky-400" to={back}>{name}</Link></p>
-      <h2 className="text-xl font-semibold">Use a cover set</h2>
+      <h1 className="text-xl font-semibold">{t('Use a cover set')}</h1>
       <p className="text-sm text-zinc-400">
-        Pick a picture for each book, all at once. They’re matched in order: the pictures sorted by file name
-        (1, 2, 3…) go with the books as listed. Only you see these covers.
+        {t('Pick a picture for each book, all at once. They’re matched in order: the pictures sorted by file name (1, 2, 3…) go with the books as listed. Only you see these covers.')}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <label className={`btn cursor-pointer ${busy ? 'pointer-events-none opacity-50' : ''}`}>
-          Pick pictures
+          {t('Pick pictures')}
           <input type="file" multiple className="sr-only" accept="image/jpeg,image/png,image/webp,image/gif" disabled={busy}
             onChange={(e) => {
               setFiles(inOrder(e.target.files || []));
@@ -98,18 +100,21 @@ export default function CoverSet() {
         </label>
         {using.length > 0 && (
           <button type="button" className="btn" disabled={busy} onClick={save}>
-            {`Use these ${using.length} ${using.length === 1 ? 'cover' : 'covers'}`}
+            {tp(using.length, 'Use these {n} cover', 'Use these {n} covers')}
           </button>
         )}
         {files.length > books.length && (
-          <span className="text-sm text-amber-400">{`${files.length - books.length} more pictures than books: the last ones are left out.`}</span>
+          <span className="text-sm text-amber-400">
+            {/* English says "pictures" even for one. */}
+            {tp(files.length - books.length, '{n} more pictures than books: the last ones are left out.', '{n} more pictures than books: the last ones are left out.')}
+          </span>
         )}
       </div>
       {done && <p role="status" className="text-sm text-emerald-400">{done}</p>}
       {problems.length > 0 && (
         <ul role="alert" className="list-disc pl-5 text-sm text-red-400">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
       )}
-      <ol className="space-y-2" aria-label="Books and pictures">
+      <ol className="space-y-2" aria-label={t('Books and pictures')}>
         {pairs.map(({ book, file }, n) => (
           <li key={`${book.source || 'abs'}-${book.id}`} className="flex items-center gap-3">
             <span className="w-6 text-right text-sm text-zinc-500">{n + 1}</span>

@@ -12,7 +12,7 @@ from ..auth import current_sign_in
 from ..db import get_session
 from ..models import SignIn
 from ..services import reading
-from .common import as_this_person
+from .common import as_this_person, may_have
 from .playback import pass_through
 
 router = APIRouter(tags=["reader"])
@@ -38,7 +38,8 @@ async def get_ebook(
     item_id: Id, request: Request, row: SignIn = Depends(current_sign_in), db: Session = Depends(get_session)
 ) -> Response:
     """The book's ebook file, as ABS has it. ABS checks the person may see
-    the book."""
+    the book; Bookend checks they may have it as an ebook."""
+    await may_have(request, db, row, item_id, "ebooks")
     return await pass_through(request, db, row, f"/api/items/{item_id}/ebook", extra_headers=FILE_HEADERS)
 
 

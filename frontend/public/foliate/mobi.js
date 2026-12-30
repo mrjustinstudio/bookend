@@ -1,3 +1,16 @@
+import { cssURL, moveStyles } from './restyle.js'
+
+// Bookend: the default sheet as a blob: file, not a <style> block (restyle.js).
+// Blockquotes in MOBI seem to have only a small left margin by default; many
+// books seem to rely on this, as it's the only way to set margin (no CSS).
+let mobiCSS
+const defaultSheet = () => mobiCSS ??= cssURL(`blockquote {
+    margin-block-start: 0;
+    margin-block-end: 0;
+    margin-inline-start: 1em;
+    margin-inline-end: 0;
+}`)
+
 const unescapeHTML = str => {
     if (!str) return ''
     const textarea = document.createElement('textarea')
@@ -851,19 +864,13 @@ class MOBI6 {
         const doc = await this.createDocument(section)
 
         // inject default stylesheet
-        const style = doc.createElement('style')
+        const style = doc.createElement('link')
+        style.setAttribute('rel', 'stylesheet')
+        style.setAttribute('href', defaultSheet())
         doc.head.append(style)
-        // blockquotes in MOBI seem to have only a small left margin by default
-        // many books seem to rely on this, as it's the only way to set margin
-        // (since there's no CSS)
-        style.append(doc.createTextNode(`blockquote {
-            margin-block-start: 0;
-            margin-block-end: 0;
-            margin-inline-start: 1em;
-            margin-inline-end: 0;
-        }`))
 
         await this.replaceResources(doc)
+        await moveStyles(doc)
         const result = this.serializer.serializeToString(doc)
         const url = URL.createObjectURL(new Blob([result], { type: this.#type }))
         this.#cache.set(section, url)
@@ -1184,6 +1191,7 @@ class KF8 {
             for (const el of doc.querySelectorAll(`img[src="${url}"]`))
                 el.replaceWith(node)
         }
+        await moveStyles(doc)
         const url = URL.createObjectURL(
             new Blob([this.serializer.serializeToString(doc)], { type: this.#type }))
         this.#cache.set(section, url)

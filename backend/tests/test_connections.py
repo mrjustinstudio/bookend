@@ -70,6 +70,6 @@ def test_remove_a_key(root, abs_server):
         try:
             connections.key_for(db, "abs_admin")
         except connections.NotConnected as e:
-            assert "Settings, under Connections" in str(e)
+            assert "under Admin, Connections" in str(e)
         else:
             raise AssertionError("expected NotConnected")

@@ -1,12 +1,9 @@
-import logging
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import settings
-
-log = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -35,31 +32,32 @@ engine = _engine()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
-def init_db() -> None:
-    from . import models  # noqa: F401  (registers the tables)
-
-    Base.metadata.create_all(engine)
-    _add_missing_columns()
+# The Bookend that last opened the database (the settings table), so the
+# backup made before an upgrade can say which version it came from.
+VERSION_KEY = "bookend.version"
 
 
-def _add_missing_columns() -> None:
-    """Forward-only migration for new nullable columns: create_all makes new
-    tables but never alters existing ones."""
-    inspector = inspect(engine)
+def init_db(backup_first: bool = True) -> int:
+    """Bring the database up to date (bookend/migrations.py); its version.
+    With ``backup_first``, a backup is made before any upgrade runs
+    (services/backups.before_upgrade). A restore passes False: the database
+    it puts back is a backup already, and it made a fresh one first."""
+    from . import __version__
+    from .migrations import upgrade
+
+    before = None
+    if backup_first:
+        from .services.backups import before_upgrade as before
+    schema = upgrade(engine, before)
     with engine.begin() as conn:
-        for table in Base.metadata.sorted_tables:
-            if not inspector.has_table(table.name):
-                continue
-            existing = {c["name"] for c in inspector.get_columns(table.name)}
-            for column in table.columns:
-                if column.name in existing:
-                    continue
-                if not column.nullable:
-                    log.warning("schema: cannot add NOT NULL column %s.%s", table.name, column.name)
-                    continue
-                type_str = column.type.compile(dialect=engine.dialect)
-                conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {column.name} {type_str}"))
-                log.info("schema: added %s.%s (%s)", table.name, column.name, type_str)
+        conn.execute(
+            text(
+                "INSERT INTO settings (key, value) VALUES (:key, :value)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+            ),
+            {"key": VERSION_KEY, "value": __version__},
+        )
+    return schema
 
 
 def get_session() -> Iterator[Session]:

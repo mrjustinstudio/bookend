@@ -35,8 +35,22 @@ class Account(Base):
     # Whether they see comics (from Kavita), as an admin set it on the Users
     # page. Not set: admins do, everyone else doesn't.
     comics: Mapped[bool | None] = mapped_column(Boolean, default=None)
+    # The other kinds they see, as an admin set them on the Users page. Not
+    # set: everyone sees audiobooks and ebooks; only admins hear music.
+    audiobooks: Mapped[bool | None] = mapped_column(Boolean, default=None)
+    ebooks: Mapped[bool | None] = mapped_column(Boolean, default=None)
+    music: Mapped[bool | None] = mapped_column(Boolean, default=None)
+    # Podcasts (Audiobookshelf's podcast libraries). Not set: everyone hears
+    # them, as with audiobooks.
+    podcasts: Mapped[bool | None] = mapped_column(Boolean, default=None)
+    # The highest age rating they see (services/ratings.py): "kids" or
+    # "teen". Not set: no limit.
+    max_rating: Mapped[str | None] = mapped_column(String(8), default=None)
     # Their Send-to-Kindle address (name@kindle.com), saved on My account.
     kindle_email: Mapped[str | None] = mapped_column(String(255), default=None)
+    # Their own app choices that aren't reading or player settings, as JSON
+    # (languages.py): {"language": "de"}. Empty: follow the device.
+    app_settings: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
@@ -47,6 +61,23 @@ class Account(Base):
     @property
     def sees_comics(self) -> bool:
         return self.is_admin if self.comics is None else self.comics
+
+    @property
+    def allowed_kinds(self) -> list[str]:
+        """The kinds an admin lets them see (whether or not each one's server
+        is connected): audiobooks, ebooks, podcasts, comics, music."""
+        out = []
+        if self.audiobooks is not False:
+            out.append("audiobooks")
+        if self.ebooks is not False:
+            out.append("ebooks")
+        if self.podcasts is not False:
+            out.append("podcasts")
+        if self.sees_comics:
+            out.append("comics")
+        if self.is_admin if self.music is None else self.music:
+            out.append("music")
+        return out
 
 
 class SignIn(Base):
@@ -97,6 +128,8 @@ class PlaySession(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # ABS's session id
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
     item_id: Mapped[str] = mapped_column(String(64))
+    # The podcast episode playing (None: a book).
+    episode_id: Mapped[str | None] = mapped_column(String(64), default=None)
     converted: Mapped[bool] = mapped_column(Boolean, default=False)
     started_at: Mapped[int] = mapped_column(Integer, default=0)
     last_saved_at: Mapped[int] = mapped_column(Integer, default=0)
@@ -137,6 +170,10 @@ class Connection(Base):
     # "abs_admin" (makes users, deletes accounts) or "kavita" (comics).
     kind: Mapped[str] = mapped_column(String(16), primary_key=True)
     key: Mapped[str] = mapped_column(Text)
+    # For Navidrome: the address an admin typed, and the account's user name
+    # (``key`` holds its password).
+    url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    username: Mapped[str | None] = mapped_column(String(128), nullable=True)
     saved_at: Mapped[int] = mapped_column(Integer, default=0)
     saved_by: Mapped[str] = mapped_column(String(128), default="")
     checked_at: Mapped[int] = mapped_column(Integer, default=0)
@@ -206,6 +243,17 @@ class ComicProgress(Base):
     pages: Mapped[int] = mapped_column(Integer, default=0)
     finished: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[int] = mapped_column(Integer, default=0, index=True)
+
+
+class ComicSeriesDirection(Base):
+    """The page order someone chose for one comic series: "ltr" or "rtl".
+    It wins over their reader setting; with no row the setting decides."""
+
+    __tablename__ = "comic_series_direction"
+
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True)
+    series_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    direction: Mapped[str] = mapped_column(String(3))
 
 
 class BookDescription(Base):
@@ -351,3 +399,66 @@ class PictureChoice(Base):
     target: Mapped[str] = mapped_column(String(100), index=True)
     picture_id: Mapped[str] = mapped_column(ForeignKey("pictures.id", ondelete="CASCADE"))
     updated_at: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class EbookBookmark(Base):
+    """A place someone marked in an ebook, with their note. Audiobook
+    bookmarks live in Audiobookshelf (they sync with its own apps), but it
+    keeps only a time for each, so ebook bookmarks are kept here."""
+
+    __tablename__ = "ebook_bookmarks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[str] = mapped_column(String(64), index=True)
+    location: Mapped[str] = mapped_column(String(4000))  # the reader's place marker (an EPUB CFI)
+    fraction: Mapped[float] = mapped_column(Float, default=0.0)  # how far through, 0 to 1
+    label: Mapped[str] = mapped_column(String(300), default="")  # the chapter it's in
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[int] = mapped_column(Integer, default=0)  # ms
+    updated_at: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class TitleRating(Base):
+    """What Bookend knows about one title's age rating (services/ratings.py):
+    what outside sources said about it (Kavita's age rating, Open Library's
+    subjects, Google Books' maturity), and the rating an admin set by hand,
+    which wins. What Audiobookshelf and Navidrome say is read fresh each
+    time and not kept here."""
+
+    __tablename__ = "title_ratings"
+
+    # "book" (an Audiobookshelf item), "comic" (a Kavita series) or "music"
+    # (a Navidrome album).
+    kind: Mapped[str] = mapped_column(String(8), primary_key=True)
+    ref: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(String(500), default="")
+    # What the sources said, as JSON: {"kavita": 8, "openlibrary": [...], "google": "MATURE"}.
+    sources: Mapped[str] = mapped_column(Text, default="{}")
+    # Set by hand on the Ratings page: "kids", "teen" or "adult".
+    manual: Mapped[str | None] = mapped_column(String(8), default=None)
+    manual_by: Mapped[str | None] = mapped_column(String(128), default=None)
+    manual_at: Mapped[int] = mapped_column(Integer, default=0)
+    # When the outside sources were last asked (0: not yet), and whether that went wrong.
+    looked_at: Mapped[int] = mapped_column(Integer, default=0)
+    look_failed: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ImportRun(Base):
+    """One move-over from another app (services/booklore.py): what came
+    across, what didn't and why (shown and saved as a list), and what it
+    replaced, so it can be undone."""
+
+    __tablename__ = "import_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(20))  # "booklore"
+    created_at: Mapped[int] = mapped_column(Integer, default=0)  # ms
+    undone_at: Mapped[int] = mapped_column(Integer, default=0)  # ms (0: not undone)
+    # JSON: the counts shown afterwards ({"books": 12, "finished": 3, ...}).
+    summary: Mapped[str] = mapped_column(Text, default="{}")
+    # JSON: what didn't come across, one {"title", "author", "what", "why"} each.
+    left: Mapped[str] = mapped_column(Text, default="[]")
+    # JSON: what Undo puts back (places as they were, collections and bookmarks it added).
+    undo: Mapped[str] = mapped_column(Text, default="{}")

@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import SessionLocal
+from ..words import keep, tr
 from . import abs_socket, connections, matching
 from .abs import AbsAuthError, AbsClient, AbsError
 
@@ -74,7 +75,7 @@ class Matcher:
         self._switches: dict = {}
         self._reconnects = 0
         self._backfilling = False
-        self.connection = {"state": "stopped", "detail": "Matching isn't running.", "since": None}
+        self.connection = {"state": "stopped", "detail": keep("Matching isn't running."), "since": None}
         self.run = {"label": None, "done": 0, "total": 0, "current": None}
         self.audible: dict | None = None
 
@@ -124,12 +125,15 @@ class Matcher:
             self.loop.call_soon_threadsafe(self._enqueue, ids, label, True)
 
     def status(self) -> dict:
-        return {
-            "connection": dict(self.connection),
-            "run": dict(self.run),
-            "waiting": len(self._queue),
-            "audible": dict(self.audible) if self.audible else None,
-        }
+        """What the Matching page shows. The words are kept in English (they
+        go to the log too) and put into the reader's language here."""
+        connection, run = dict(self.connection), dict(self.run)
+        connection["detail"] = tr(connection["detail"]) if connection["detail"] else connection["detail"]
+        run["label"] = tr(run["label"]) if run["label"] else run["label"]
+        audible = dict(self.audible) if self.audible else None
+        if audible and audible.get("reason"):
+            audible["reason"] = tr(audible["reason"])
+        return {"connection": connection, "run": run, "waiting": len(self._queue), "audible": audible}
 
     def _on_wake(self) -> None:
         self._wake.set()
@@ -148,14 +152,20 @@ class Matcher:
         with self.sessions() as db:
             self._switches = matching.get_settings(db)
             if not (self._switches["auto"] or self._switches["chapters"]):
-                return None, "off", "Automatic matching is off. Turn a switch on to listen for new books."
+                return (
+                    None,
+                    "off",
+                    keep("Automatic matching is off. Turn a switch on to listen for new books."),
+                )
             try:
                 key = connections.key_for(db, connections.ABS_ADMIN)
             except connections.NotConnected:
                 return (
                     None,
                     "off",
-                    "Add the Audiobookshelf admin key (in Settings, under Connections) to listen for new books.",
+                    keep(
+                        "Add the Audiobookshelf admin key (under Admin, Connections) to listen for new books."
+                    ),
                 )
         try:
             with AbsClient(settings.abs_url, access_token=key, transport=self.abs_transport) as abs_:
@@ -164,7 +174,7 @@ class Matcher:
             return (
                 None,
                 "problem",
-                "Audiobookshelf turned the admin key down. Check it in Settings, under Connections.",
+                keep("Audiobookshelf turned the admin key down. Check it under Admin, Connections."),
             )
         if not me["can_update"]:
             return (
@@ -175,7 +185,7 @@ class Matcher:
                     "“Can Update” for them (Settings, then Users), then press Try again."
                 ),
             )
-        return key, "connecting", "Connecting to Audiobookshelf…"
+        return key, "connecting", keep("Connecting to Audiobookshelf…")
 
     async def _sleep(self, event: asyncio.Event, seconds: float) -> None:
         try:
@@ -212,7 +222,7 @@ class Matcher:
                 except abs_socket.SignInRefused:
                     self._set(
                         "problem",
-                        "Audiobookshelf turned the admin key down. Check it in Settings, under Connections.",
+                        keep("Audiobookshelf turned the admin key down. Check it under Admin, Connections."),
                     )
                     await self._wake.wait()
                     continue
@@ -228,7 +238,7 @@ class Matcher:
 
     def _on_ready(self) -> None:
         self._reconnects = 0
-        self._set("listening", "Listening for new books.")
+        self._set("listening", keep("Listening for new books."))
         self._spawn(self._catch_up())
 
     def _on_event(self, name: str, data: Any) -> None:
@@ -253,7 +263,7 @@ class Matcher:
                 self.on_new_books()
         if ids:
             log.info("Audiobookshelf added %d audiobook(s) to match", len(ids))
-            self._enqueue(ids, "New books")
+            self._enqueue(ids, keep("New books"))
 
     # --- catching up ------------------------------------------------------------------
 
@@ -286,12 +296,12 @@ class Matcher:
         if first:
             log.info("Matching: looking through the library once (%d books to look at)", len(ids))
             self._backfilling = True
-            self._enqueue(ids, "Looking through the library")
+            self._enqueue(ids, keep("Looking through the library"))
             if not ids:
                 await self._backfill_done()
         elif ids:
             log.info("Matching: %d book(s) added while Bookend wasn't listening", len(ids))
-            self._enqueue(ids, "Books added while Bookend wasn't listening")
+            self._enqueue(ids, keep("Books added while Bookend wasn't listening"))
 
     async def _backfill_done(self) -> None:
         self._backfilling = False
@@ -353,7 +363,7 @@ class Matcher:
                     continue  # the same book again
                 except (matching.NotAllowed, AbsAuthError, connections.NotConnected) as e:
                     words = (
-                        "Audiobookshelf turned the admin key down. Check it in Settings, under Connections."
+                        "Audiobookshelf turned the admin key down. Check it under Admin, Connections."
                         if isinstance(e, AbsAuthError)
                         else str(e)
                     )

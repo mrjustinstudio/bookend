@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { pickMore } from './testMenu.js';
 import { MemoryRouter } from 'react-router';
 import App from './App.jsx';
 
@@ -48,7 +49,7 @@ describe('Report a problem', () => {
     });
     renderAt('/book/item-phm');
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Report a problem' }));
+    await pickMore('Report a problem', user);
     const form = screen.getByRole('form', { name: 'Report a problem' });
     await user.click(within(form).getByRole('button', { name: 'Send' }));
     expect(within(form).getByRole('alert')).toHaveTextContent('Pick what is wrong first.');
@@ -59,7 +60,7 @@ describe('Report a problem', () => {
     expect(within(form).getByText('Reported, waiting for an admin')).toBeInTheDocument();
     const call = fetchMock.mock.calls.find(([u, i]) => u === '/api/items/item-phm/reports' && i.method === 'POST');
     expect(JSON.parse(call[1].body)).toEqual({ kind: 'wrong_cover', note: 'Another book.' });
-    expect(screen.queryByRole('link', { name: /Reports/ })).not.toBeInTheDocument(); // not an admin
+    expect(screen.queryByRole('link', { name: /Problems/ })).not.toBeInTheDocument(); // not an admin
   });
 
   it('has a page of its own for the phone app', async () => {
@@ -74,7 +75,7 @@ describe('Report a problem', () => {
   });
 });
 
-describe('Reports page', () => {
+describe('Problems page', () => {
   it('lists open reports for admins, with the count in the menu, and closes them', async () => {
     let open = 1;
     const fetchMock = mockFetch({
@@ -87,15 +88,28 @@ describe('Reports page', () => {
         return reply(200, { ...report, status: 'fixed' });
       },
     });
-    renderAt('/reports');
+    renderAt('/problems');
+    expect(await screen.findByRole('heading', { name: 'Problems' })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Project Hail Mary' })).toHaveAttribute('href', '/book/item-phm');
     expect(screen.getByText('Another book.')).toBeInTheDocument();
-    const nav = screen.getAllByRole('link', { name: /^Reports/ })[0];
+    const nav = screen.getAllByRole('link', { name: /^Problems/ })[0];
+    expect(nav).toHaveAttribute('href', '/problems');
     expect(await within(nav).findByText('1')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Fix' })).toHaveAttribute('href', '/book/item-phm?fix=1');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Mark fixed' }));
-    expect(await screen.findByText('Nothing reported.')).toBeInTheDocument();
+    expect(await screen.findByText('No problems reported.')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([u, i]) => u === '/api/admin/reports/5' && i.method === 'PATCH'
       && JSON.parse(i.body).status === 'fixed')).toBe(true);
+  });
+
+  it('opens from the old Reports address', async () => {
+    mockFetch({
+      'GET /api/auth/status': { user: admin },
+      'GET /api/libraries': [],
+      'GET /api/admin/reports/count': { open: 0 },
+      'GET /api/admin/reports?show=open': { open: 0, items: [] },
+    });
+    renderAt('/reports');
+    expect(await screen.findByRole('heading', { name: 'Problems' })).toBeInTheDocument();
   });
 });

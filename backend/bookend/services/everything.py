@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from ..models import ComicProgress, VersionChoice
 from . import comic_orders, library, versions
+from . import limits as limits_
 from .abs import AbsClient
 from .kavita import COMIC_TYPES, KavitaClient
 
@@ -35,7 +36,8 @@ def forget(account_id: int | None = None) -> None:
         _comics.drop()
 
 
-def _is_magazines(name: str | None) -> bool:
+def is_magazines(name: str | None) -> bool:
+    """A library of magazines: one with "Magazine" in its name."""
     return "magazine" in (name or "").lower()
 
 
@@ -45,7 +47,7 @@ def book_items(abs_: AbsClient, account_id: int) -> list[tuple[dict, dict]]:
     if kept is not None:
         return kept
     out = []
-    for lib in library.libraries(abs_):
+    for lib in library.book_libraries(abs_):
         data = abs_.get(f"/api/libraries/{lib['id']}/items", limit=0, minified=1, sort=library.SORTS["title"])
         out += [(i, lib) for i in (data or {}).get("results") or [] if library.present(i)]
     _books.put(account_id, out)
@@ -68,7 +70,7 @@ def comic_series(kavita: KavitaClient) -> list[dict]:
     for lib in kavita.libraries():
         if lib.get("type") not in COMIC_TYPES:
             continue
-        kind = "magazine" if _is_magazines(lib.get("name")) else "comic"
+        kind = "magazine" if is_magazines(lib.get("name")) else "comic"
         for page in range(1, KAVITA_PAGES + 1):
             items, paging = kavita.series_page(lib["id"], sort="name", page=page, size=KAVITA_PAGE)
             for s in items:
@@ -90,6 +92,9 @@ def comic_series(kavita: KavitaClient) -> list[dict]:
                         "author": None,
                         "cover": f"/api/comics/series/{sid}/cover",
                         "added_at": _epoch_ms(s.get("created")),
+                        # When its newest issue came (magazines go by this).
+                        "issue_at": _epoch_ms(s.get("lastChapterAddedUtc") or s.get("lastChapterAdded"))
+                        or _epoch_ms(s.get("created")),
                         "duration": 0.0,
                         "has_audio": False,
                         "ebook_format": None,
@@ -114,7 +119,7 @@ def book_card(item: dict, lib: dict, progress: dict[str, dict]) -> dict:
     out = library.card(item, progress)
     out.update(
         {
-            "kind": "magazine" if _is_magazines(lib.get("name")) else "book",
+            "kind": "magazine" if is_magazines(lib.get("name")) else "book",
             "library": lib.get("name"),
             "isbn": metadata.get("isbn"),
             "language": metadata.get("language"),
@@ -166,6 +171,21 @@ def _sorter(sort: str):
     return title
 
 
+sorter = _sorter
+
+
+def state(card: dict) -> str:
+    """A book card's progress: not-started, in-progress or finished."""
+    return _state(card, {})
+
+
+def _cards(abs_: AbsClient, account_id: int, progress: dict[str, dict]) -> list[dict]:
+    """A card for every book the person can see, as their limits let them."""
+    made = [(book_card(i, lib, progress), i) for i, lib in book_items(abs_, account_id)]
+    limits = limits_.of(abs_)
+    return [c for c, _ in made] if limits is None else limits.pairs(made)
+
+
 def everything(
     abs_: AbsClient,
     db: Session,
@@ -178,7 +198,7 @@ def everything(
 ) -> list[dict]:
     """Every book the person can see, one card each, sorted and filtered."""
     progress = library.progress_map(abs_)
-    cards = [book_card(i, lib, progress) for i, lib in book_items(abs_, account_id)]
+    cards = _cards(abs_, account_id, progress)
     comics = list(comics or [])
     grouped = versions.group(cards + comics, choices(db, account_id))
     added = {c["id"]: c.get("added_at") or 0 for c in cards + comics}
@@ -227,11 +247,11 @@ def book_versions(abs_: AbsClient, db: Session, account_id: int, item_id: str) -
     """The copies of the book `item_id` is a copy of (itself included), and
     which one the person picked. A book with one copy has one version."""
     progress = library.progress_map(abs_)
-    cards = [book_card(i, lib, progress) for i, lib in book_items(abs_, account_id)]
+    cards = _cards(abs_, account_id, progress)
     if not any(c["id"] == item_id for c in cards):
         # Added since the list was kept: read again once.
         forget(account_id)
-        cards = [book_card(i, lib, progress) for i, lib in book_items(abs_, account_id)]
+        cards = _cards(abs_, account_id, progress)
     picked = choices(db, account_id)
     for g in versions.group(cards):
         ids = [v["id"] for v in g["versions"]]

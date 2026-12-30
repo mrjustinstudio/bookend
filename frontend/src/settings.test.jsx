@@ -33,6 +33,7 @@ const READER = {
   layout: 'pages',
   comic_fit: 'screen',
   comic_direction: 'auto',
+  comic_spread: 'auto',
 };
 
 function reply(status, body) {
@@ -142,6 +143,27 @@ describe('the Settings page', () => {
     expect(patch.body.player.rewind_seconds).toBe(20);
     expect(engine.settings.rewindSeconds).toBe(20);
     expect(engine.settings.headphoneButtons).toBe('chapter');
+  });
+
+  it('leaves the headphone setting out in the phone apps, and says why', async () => {
+    window.sessionStorage.setItem('bookend.inApp', '1');
+    try {
+      const fetchMock = settingsServer({ headphone_buttons: 'chapter' });
+      renderSettings();
+      const user = userEvent.setup();
+      const list = await screen.findByLabelText('Buttons, saved');
+      expect(within(list).queryByText('Headphones and car')).not.toBeInTheDocument();
+      expect(screen.getByText(/lock screen and car show rewind and skip buttons/)).toBeInTheDocument();
+      expect(screen.getByText('How far rewind, skip and the double-taps jump.')).toBeInTheDocument();
+      await openCard(user, 'Buttons');
+      expect(screen.queryByLabelText(/Next and previous on headphones/)).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByRole('status');
+      const [patch] = sentBodies(fetchMock, 'PATCH');
+      expect(patch.body.player).not.toHaveProperty('headphone_buttons');
+    } finally {
+      window.sessionStorage.removeItem('bookend.inApp');
+    }
   });
 
   it("says what to fix when a value doesn't fit", async () => {

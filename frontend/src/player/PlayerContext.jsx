@@ -1,30 +1,48 @@
-import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { PlayerEngine } from './engine.js';
 import { openChannel, PlayerLink } from './link.js';
 
 const PlayerContext = createContext(null);
 const LinkContext = createContext(null);
 
+// Runs `make` the first time only, however often the result is called. React
+// calls a useState starter twice while developing, and a second player would
+// take over the lock-screen buttons.
+function once(make) {
+  let made = false;
+  let value;
+  return () => {
+    if (!made) {
+      value = make();
+      made = true;
+    }
+    return value;
+  };
+}
+
+function newEngine() {
+  const audio = document.createElement('audio');
+  audio.preload = 'auto';
+  return new PlayerEngine({ audio });
+}
+
+// The link is a plain object this window keeps (not React state), so it gets
+// a fresh channel each time it starts: stopping closes the last one.
+function giveChannel(playerLink) {
+  playerLink.channel = openChannel();
+}
+
 // One player for the whole app, so a book keeps playing while you browse.
 // `mini` is the pop-out player window. Tests pass their own `engine` and
 // `link`.
 export function PlayerProvider({ engine, link, mini = false, children }) {
-  const ref = useRef(engine || null);
-  if (!ref.current) {
-    const audio = document.createElement('audio');
-    audio.preload = 'auto';
-    ref.current = new PlayerEngine({ audio });
-  }
-  const player = ref.current;
-
-  const linkRef = useRef(link || null);
-  if (!linkRef.current) linkRef.current = new PlayerLink({ player, mini });
-  const playerLink = linkRef.current;
+  const [player] = useState(once(() => engine || newEngine()));
+  const [playerLink] = useState(once(() => link || new PlayerLink({ player, mini })));
 
   // Talk to Bookend's other windows while this one is open. A link passed in
   // by a test brings its own channel.
   useEffect(() => {
-    if (!link) playerLink.channel = openChannel();
+    if (!link) giveChannel(playerLink);
     playerLink.start();
     return () => playerLink.stop();
   }, [playerLink, link]);

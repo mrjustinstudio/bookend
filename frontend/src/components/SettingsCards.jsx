@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef } from 'react';
+import { N, t } from '../i18n.js';
 
 // Settings' cards, the same pattern as Requestarr's: a title with a small
 // pill saying how it stands, an Edit button at the top right, one line on
@@ -15,8 +16,9 @@ export function Pill({ children, tone = 'good' }) {
   return <span className={`rounded-sm px-2 py-0.5 text-xs ${TONES[tone]}`}>{children}</span>;
 }
 
-// Saved keys and passwords never come back to the page; this is all it shows of them.
-export const HIDDEN = 'Saved (hidden)';
+// Saved keys and passwords never come back to the page; this is all it shows
+// of them (shown with t(HIDDEN)).
+export const HIDDEN = N('Saved (hidden)');
 
 // The grid the cards sit in: two across on a computer, three on a very wide screen.
 export function CardGrid({ children }) {
@@ -28,9 +30,9 @@ export function CardGrid({ children }) {
   );
 }
 
-export function Card({ labelledBy, children }) {
+export function Card({ labelledBy, id, children }) {
   return (
-    <section className="card flex flex-col gap-3" aria-labelledby={labelledBy}>
+    <section id={id} className="card flex flex-col gap-3 scroll-mt-4" aria-labelledby={labelledBy}>
       {children}
     </section>
   );
@@ -51,8 +53,8 @@ export function CardHead({ id, title, pill, tone, onEdit, children }) {
           {children && <p className="mt-1 text-sm text-zinc-400">{children}</p>}
         </div>
         {onEdit && (
-          <button type="button" className="btn-quiet shrink-0" aria-label={`Edit ${title}`} onClick={onEdit}>
-            Edit
+          <button type="button" className="btn-quiet shrink-0" aria-label={t('Edit {title}', { title })} onClick={onEdit}>
+            {t('Edit')}
           </button>
         )}
       </div>
@@ -68,7 +70,7 @@ export function CardBody({ children }) {
 // What's saved, read-only: [label, value] rows (a false row is left out).
 export function SavedList({ rows, label }) {
   return (
-    <div className="flex-1 rounded-md bg-zinc-950/60">
+    <div className="flex-1 rounded-md bg-zinc-950/60 light:bg-zinc-900">
       <dl data-card-body aria-label={label} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 p-3 text-sm">
         {rows.filter(Boolean).map(([name, value]) => (
           <Fragment key={name}>

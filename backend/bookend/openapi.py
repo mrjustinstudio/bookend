@@ -7,11 +7,18 @@ without notice.
 
 scripts/export_openapi.py writes the file, and tests/test_openapi.py fails
 when it is out of date, so a change to a listed route also changes the file.
+
+full_spec() is the other description: every API route, admin ones too, each
+marked with who may call it. It isn't published or served. The quality checks
+(.github/workflows/quality.yml) write it from the image they test, with
+`python -m bookend.openapi`, so it always matches the code.
 """
 
 from __future__ import annotations
 
+import copy
 import json
+import sys
 import warnings
 from typing import Any, NamedTuple
 
@@ -20,6 +27,7 @@ from fastapi.routing import APIRoute
 
 from . import auth
 from .api.comics import comics_reader
+from .api.music import listener as music_listener
 
 ABOUT = """\
 Bookend's API, for apps that play and read from a Bookend server. Every path
@@ -65,7 +73,10 @@ TAGS = [
     ("Library", "Libraries, books, series and authors."),
     ("Listening", "Playing audiobooks and saving the place."),
     ("Reading", "Ebooks, the place in them, and Send to Kindle."),
+    ("Bookmarks", "Places marked in audiobooks and ebooks, each with a note."),
+    ("Podcasts", "Podcasts from Audiobookshelf's podcast libraries, for people who hear podcasts."),
     ("Comics", "Comics from Kavita. Each needs the person's Can read comics permission."),
+    ("Music", "Music from Navidrome, for people who hear music."),
     ("Collections", "The person's own collections, shared collections and comic collections."),
     ("Settings", "The person's player and reader settings, saved with their account."),
     ("Reports", "Reporting a problem with a book."),
@@ -158,18 +169,37 @@ PUBLIC: dict[tuple[str, str], Doc] = {
         "Deletes the person's account in Bookend and in Audiobookshelf, with their progress,"
         " bookmarks and settings, after their password. It can't be undone. The books stay.",
     ),
+    ("get", "/api/me/export"): Doc(
+        "Sign-in",
+        "exportMyData",
+        "Download everything kept about you",
+        "Everything Bookend keeps about the signed-in person, and nobody else, as one JSON file: account,"
+        " settings, places, bookmarks, collections, signed-in devices, reported problems, move-overs, and"
+        " their own progress and audiobook bookmarks from Audiobookshelf (`audiobookshelf` is `null` when it"
+        " didn't answer). Never a password or sign-in key.",
+    ),
+    ("get", "/api/me/export.zip"): Doc(
+        "Sign-in",
+        "exportMyDataZip",
+        "The same, as CSV files",
+        "The JSON file and each of its lists as a CSV file, in a zip.",
+    ),
     # --- System ---
     ("get", "/api/system/health"): Doc(
         "System",
         "getHealth",
         "Health check",
-        "Open to everyone. 200 while Bookend is running.",
+        "Open to everyone. 200 with ok true while Bookend's database and Audiobookshelf answer;"
+        " 503 with ok false when either doesn't. Also gives the version.",
     ),
     ("get", "/api/system/status"): Doc(
         "System",
         "getStatus",
         "Version and connections",
-        "Bookend's version, and whether Audiobookshelf answers.",
+        "Bookend's version, and whether Audiobookshelf answers. For admins, also whether the"
+        " database, Kavita, Bindarr and Navidrome answer (each when it's set up), Google Books'"
+        " last saved check, whether mail is set up, ok for all of it, and the server's runtime,"
+        " data and log folders and disk space.",
     ),
     # --- Library ---
     ("get", "/api/libraries"): Doc(
@@ -356,6 +386,116 @@ PUBLIC: dict[tuple[str, str], Doc] = {
         "`location` is the reader's own place marker (such as an EPUB CFI) and `fraction` how far"
         " through the book, from 0 to 1.",
     ),
+    # --- Bookmarks ---
+    ("get", "/api/items/{item_id}/bookmarks/audio"): Doc(
+        "Bookmarks",
+        "listAudioBookmarks",
+        "Bookmarks in an audiobook",
+        "The person's bookmarks in the book, by time. They're Audiobookshelf's own, so ones made in its"
+        " apps show here too. `time` is seconds into the book and `note` the bookmark's words.",
+    ),
+    ("post", "/api/items/{item_id}/bookmarks/audio"): Doc(
+        "Bookmarks",
+        "addAudioBookmark",
+        "Bookmark a time in an audiobook",
+        "`time` is seconds into the book and `note` its words (needed; the apps start it as the chapter's"
+        " name). A bookmark at the same time gets the new note. Answers the book's bookmarks.",
+    ),
+    ("put", "/api/items/{item_id}/bookmarks/audio"): Doc(
+        "Bookmarks",
+        "changeAudioBookmark",
+        "Change an audiobook bookmark's note",
+        "`time` picks the bookmark, exactly as the list gave it. Answers the book's bookmarks.",
+    ),
+    ("delete", "/api/items/{item_id}/bookmarks/audio"): Doc(
+        "Bookmarks",
+        "removeAudioBookmark",
+        "Remove an audiobook bookmark",
+        "`time` picks the bookmark, exactly as the list gave it. Answers the book's bookmarks.",
+    ),
+    ("get", "/api/items/{item_id}/bookmarks/ebook"): Doc(
+        "Bookmarks",
+        "listEbookBookmarks",
+        "Bookmarks in an ebook",
+        "The person's bookmarks in the ebook, from the start of the book on. Bookend keeps these itself"
+        " (Audiobookshelf's bookmarks are only times in audio).",
+    ),
+    ("post", "/api/items/{item_id}/bookmarks/ebook"): Doc(
+        "Bookmarks",
+        "addEbookBookmark",
+        "Bookmark a place in an ebook",
+        "`location` is the reader's place marker (such as an EPUB CFI), `fraction` how far through the"
+        " book (0 to 1), `label` the chapter's name and `note` the person's words (may be empty). A"
+        " bookmark at the same place gets the new note. Answers the book's bookmarks.",
+    ),
+    ("put", "/api/items/{item_id}/bookmarks/ebook/{bookmark_id}"): Doc(
+        "Bookmarks",
+        "changeEbookBookmark",
+        "Change an ebook bookmark's note",
+        "Answers the book's bookmarks; 404 when the bookmark is gone.",
+    ),
+    ("delete", "/api/items/{item_id}/bookmarks/ebook/{bookmark_id}"): Doc(
+        "Bookmarks",
+        "removeEbookBookmark",
+        "Remove an ebook bookmark",
+        "Answers the book's bookmarks; 404 when the bookmark is gone.",
+    ),
+    # --- Podcasts ---
+    ("get", "/api/podcasts"): Doc(
+        "Podcasts",
+        "getPodcasts",
+        "The Podcasts page",
+        "`continue` (episodes part-way through), `latest` (the newest episodes not yet"
+        " finished) and `shows` (every podcast, with `new`: how many episodes came out in the"
+        " last two weeks and aren't started). Empty when Audiobookshelf has no podcast library"
+        " for the person.",
+    ),
+    ("get", "/api/podcasts/libraries"): Doc(
+        "Podcasts",
+        "listPodcastLibraries",
+        "Podcast libraries",
+        "Audiobookshelf's podcast libraries the person may see. Empty: show no Podcasts.",
+    ),
+    ("get", "/api/podcasts/shows/{item_id}"): Doc(
+        "Podcasts",
+        "getPodcast",
+        "A podcast",
+        "A podcast and its episodes (`episode_list`), newest first or with `sort=oldest`.",
+    ),
+    ("get", "/api/podcasts/shows/{item_id}/episodes/{episode_id}"): Doc(
+        "Podcasts", "getPodcastEpisode", "An episode", "One episode with its whole description."
+    ),
+    ("post", "/api/podcasts/shows/{item_id}/episodes/{episode_id}/play"): Doc(
+        "Podcasts",
+        "startPodcastEpisode",
+        "Start an episode",
+        "Starts a listening session, as for a book (`podcast` and `episode_id` say it's an"
+        " episode). Save and stop it with the Listening routes.",
+    ),
+    ("post", "/api/podcasts/shows/{item_id}/finished"): Doc(
+        "Podcasts",
+        "markPodcastEpisodes",
+        "Mark episodes played",
+        "Marks one episode or many played (`finished: true`) or not played.",
+    ),
+    ("get", "/api/podcasts/shows/{item_id}/episodes/{episode_id}/saving"): Doc(
+        "Podcasts",
+        "getPodcastEpisodeFiles",
+        "An episode's file for saving",
+        "For the person's Can save books to their phone permission.",
+    ),
+    ("post", "/api/podcasts/shows/{item_id}/episodes/{episode_id}/place"): Doc(
+        "Podcasts",
+        "savePodcastEpisodeOfflinePlace",
+        "A place reached offline",
+        "As for a book: `saved` is false when another device listened since.",
+    ),
+    ("get", "/api/podcasts/shows/{item_id}/audio/{file_id}"): Doc(
+        "Podcasts",
+        "getPodcastEpisodeAudio",
+        "An episode's audio",
+        "The audio file, with byte ranges for seeking.",
+    ),
     # --- Comics ---
     ("get", "/api/comics/libraries"): Doc(
         "Comics", "listComicLibraries", "Comic libraries", "Kavita's libraries."
@@ -365,6 +505,12 @@ PUBLIC: dict[tuple[str, str], Doc] = {
         "listComicSeries",
         "Series in a comic library",
         "One page of a library's series.",
+    ),
+    ("get", "/api/comics/magazines"): Doc(
+        "Comics",
+        "listMagazines",
+        "Magazines",
+        'Kavita\'s magazine libraries (named with "Magazine") and their titles, the newest issue first.',
     ),
     ("get", "/api/comics/search"): Doc(
         "Comics", "searchComics", "Search comics", "Series matching the words."
@@ -380,6 +526,12 @@ PUBLIC: dict[tuple[str, str], Doc] = {
         "getComicSeries",
         "A comic series",
         "A series with its volumes and issues.",
+    ),
+    ("put", "/api/comics/series/{series_id}/direction"): Doc(
+        "Comics",
+        "setComicSeriesDirection",
+        "Set a series' page order",
+        "Left to right or right to left for this person, over their reader setting; auto goes back to it.",
     ),
     ("get", "/api/comics/chapters/{chapter_id}"): Doc(
         "Comics",
@@ -407,6 +559,38 @@ PUBLIC: dict[tuple[str, str], Doc] = {
         "getComicIssueCover",
         "An issue's cover",
         "A picture.",
+    ),
+    # --- Music ---
+    ("get", "/api/music/artists"): Doc("Music", "listArtists", "Artists", "Every artist, A to Z."),
+    ("get", "/api/music/artists/{artist_id}"): Doc(
+        "Music", "getArtist", "An artist", "An artist and their albums."
+    ),
+    ("get", "/api/music/albums"): Doc(
+        "Music",
+        "listAlbums",
+        "Albums",
+        "One page of albums, in the order asked for (`newest`, `name`, `played`, `often`, `random`).",
+    ),
+    ("get", "/api/music/albums/{album_id}"): Doc(
+        "Music", "getAlbum", "An album", "An album and its songs, each with the address to play it."
+    ),
+    ("get", "/api/music/playlists"): Doc("Music", "listPlaylists", "Playlists", "Navidrome's playlists."),
+    ("get", "/api/music/playlists/{playlist_id}"): Doc(
+        "Music", "getPlaylist", "A playlist", "A playlist and its songs."
+    ),
+    ("get", "/api/music/search"): Doc(
+        "Music", "searchMusic", "Search music", "Artists, albums and songs matching the words."
+    ),
+    ("get", "/api/music/cover/{art_id}"): Doc("Music", "getMusicCover", "A cover", "A picture."),
+    ("get", "/api/music/stream/{song_id}"): Doc(
+        "Music", "playSong", "A song's audio", "The audio file, with byte ranges for seeking."
+    ),
+    ("post", "/api/music/played/{song_id}"): Doc(
+        "Music",
+        "songPlayed",
+        "Playing now, or heard",
+        "`submission: false` when a song starts, `true` once it has been heard (Navidrome"
+        " counts it as played).",
     ),
     # --- Collections ---
     ("get", "/api/collections"): Doc(
@@ -497,6 +681,14 @@ PUBLIC: dict[tuple[str, str], Doc] = {
         "Back to the defaults",
         "One group (`player` or `reader`), or all of them.",
     ),
+    ("put", "/api/me/language"): Doc(
+        "Settings",
+        "changeLanguage",
+        "Your language",
+        "The language Bookend speaks to you on every device: `en`, `de`, `es`, `fr` or `pt-BR`, or"
+        " `null` to follow each device's own. It is the `language` in `/api/auth/me`; resetting"
+        " the settings leaves it as it is.",
+    ),
     # --- Reports ---
     ("post", "/api/items/{item_id}/reports"): Doc(
         "Reports",
@@ -543,6 +735,8 @@ def _needs(dependant) -> set[str]:
             out.add("signed-in")
         elif dep.call is comics_reader:
             out.update({"signed-in", "comics"})
+        elif dep.call is music_listener:
+            out.update({"signed-in", "music"})
         out |= _needs(dep)
     return out
 
@@ -657,6 +851,50 @@ def public_spec(app: FastAPI) -> dict:
     }
 
 
+METHODS = ("get", "put", "post", "delete", "patch")
+# What a route can need beyond signing in, as the full description marks it:
+# a member without it gets 403.
+PERMISSIONS = ("comics", "music", "download")
+# Routes that check a permission themselves rather than through a dependency
+# (tests/test_openapi.py finds every such check, so this list can't fall behind).
+CHECKED_INSIDE = {
+    ("get", "/api/items/{item_id}/saving"): "download",
+    ("get", "/api/podcasts/shows/{item_id}/episodes/{episode_id}/saving"): "download",
+    ("post", "/api/items/{item_id}/send-to-kindle"): "download",
+}
+
+
+def full_spec(app: FastAPI) -> dict:
+    """Every API route as the app describes it, each marked with who may call
+    it: `security` on the ones that need signing in (an empty choice first
+    where signing in is optional), `x-admin-only` on the ones only admins may
+    use, and `x-needs` with the person's permissions a route needs (comics,
+    music, download)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        spec = copy.deepcopy(app.openapi())
+    needs = who_may_call()
+    for path, item in spec["paths"].items():
+        for method, op in item.items():
+            if method not in METHODS:
+                continue
+            need = needs[(method, path)] | {CHECKED_INSIDE.get((method, path), "")}
+            need.discard("")
+            if need:
+                op["security"] = SIGNED_IN
+            elif (method, path) in SIGN_IN_IF_ANY:
+                op["security"] = [{}, *SIGNED_IN]
+            else:
+                op["security"] = []
+            if "admin" in need:
+                op["x-admin-only"] = True
+            wanted = [name for name in PERMISSIONS if name in need]
+            if wanted:
+                op["x-needs"] = wanted
+    spec.setdefault("components", {})["securitySchemes"] = public_spec(app)["components"]["securitySchemes"]
+    return spec
+
+
 def _untitled(answer: dict) -> dict:
     """Drop the titles FastAPI makes up for untyped answers ("Response Login Api Auth
     Login Post"): they name the code, not anything an app needs."""
@@ -682,3 +920,10 @@ def _error(text: str) -> dict:
 def render(spec: dict) -> str:
     """The file's text: stable, so a change shows as a small diff."""
     return json.dumps(spec, indent=2, ensure_ascii=False) + "\n"
+
+
+if __name__ == "__main__":
+    # The full description, for the quality checks: python -m bookend.openapi
+    from .main import create_app
+
+    sys.stdout.write(render(full_spec(create_app())))

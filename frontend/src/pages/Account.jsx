@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { api } from '../api.js';
+import { withBase } from '../base.js';
 import { ago } from '../format.js';
+import { t, tp } from '../i18n.js';
 import { KindleCard } from '../components/Kindle.jsx';
+import { MoveOverCard } from './MoveOver.jsx';
+import { Loading, Problem } from '../components/States.jsx';
+import { SavedList } from '../components/SettingsCards.jsx';
+import { HelpRows } from './Status.jsx';
+import { SaveFiles } from '../components/SaveFiles.jsx';
 
 function ChangePassword() {
   const [current, setCurrent] = useState('');
@@ -16,7 +23,7 @@ function ChangePassword() {
     e.preventDefault();
     setDone(null);
     if (next !== again) {
-      setError("The two new passwords don't match.");
+      setError(t("The two new passwords don't match."));
       return;
     }
     setBusy(true);
@@ -30,7 +37,9 @@ function ChangePassword() {
       setNext('');
       setAgain('');
       const n = r.signed_out_devices;
-      setDone(n ? `Password changed. ${n} other device${n === 1 ? ' was' : 's were'} signed out.` : 'Password changed.');
+      setDone(n
+        ? tp(n, 'Password changed. {n} other device was signed out.', 'Password changed. {n} other devices were signed out.')
+        : t('Password changed.'));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -40,17 +49,17 @@ function ChangePassword() {
 
   return (
     <form onSubmit={submit} className="space-y-3">
-      <input className="field" type="password" placeholder="Current password" aria-label="Current password"
+      <input className="field" type="password" placeholder={t('Current password')} aria-label={t('Current password')}
         autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-      <input className="field" type="password" placeholder="New password (8 or more characters)" aria-label="New password"
+      <input className="field" type="password" placeholder={t('New password (8 or more characters)')} aria-label={t('New password')}
         autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-      <input className="field" type="password" placeholder="New password again" aria-label="New password again"
+      <input className="field" type="password" placeholder={t('New password again')} aria-label={t('New password again')}
         autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
       {done && <p className="text-sm text-emerald-400">{done}</p>}
-      <button className="btn w-full" disabled={busy || !current || !next}>Change password</button>
+      <button className="btn w-full" disabled={busy || !current || !next}>{t('Change password')}</button>
       <p className="text-xs text-zinc-500">
-        This is your Audiobookshelf password too. Your other devices are signed out when it changes.
+        {t('This is your {name} password too. Your other devices are signed out when it changes.', { name: 'Audiobookshelf' })}
       </p>
     </form>
   );
@@ -77,27 +86,49 @@ function DeleteAccount({ onDeleted }) {
 
   return (
     <div className="card space-y-3">
-      <h2 className="text-lg font-medium">Delete my account</h2>
+      <h2 className="text-lg font-medium">{t('Delete my account')}</h2>
       <p className="text-sm text-zinc-400">
-        This deletes your account on this server, in Bookend and in Audiobookshelf, with your listening and
-        reading progress, bookmarks and settings. It can’t be undone. The books stay.
+        {t('This deletes your account on this server, in Bookend and in {name}, with your listening and reading progress, bookmarks and settings. It can’t be undone. The books stay.', { name: 'Audiobookshelf' })}
       </p>
       {!open ? (
-        <button type="button" className="btn-quiet text-red-400" onClick={() => setOpen(true)}>Delete my account…</button>
+        <button type="button" className="btn-quiet text-red-400" onClick={() => setOpen(true)}>{t('Delete my account…')}</button>
       ) : (
         <form onSubmit={submit} noValidate className="space-y-3">
-          <input className="field" type="password" aria-label="Your password, to confirm" placeholder="Your password, to confirm"
+          <input className="field" type="password" aria-label={t('Your password, to confirm')} placeholder={t('Your password, to confirm')}
             autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
           <div className="flex gap-2">
-            <button className="btn bg-red-700" disabled={busy || !password}>Delete it for good</button>
+            <button className="btn btn-danger" disabled={busy || !password}>{t('Delete it for good')}</button>
             <button type="button" className="btn-quiet" onClick={() => { setOpen(false); setPassword(''); setError(null); }}>
-              Keep my account
+              {t('Keep my account')}
             </button>
           </div>
         </form>
       )}
     </div>
+  );
+}
+
+// My account > Your data (STUDIO-GAPS gap 8): everything Bookend keeps about
+// this person, to keep or to take elsewhere, and where the privacy policy is.
+function YourData() {
+  const day = new Date().toISOString().slice(0, 10);
+  return (
+    <section aria-labelledby="your-data-title" className="card space-y-3">
+      <h2 id="your-data-title" className="text-lg font-medium">{t('Your data')}</h2>
+      <p className="text-sm text-zinc-400">
+        {t('Download everything Bookend keeps about you: your account, settings, places, bookmarks, collections, the devices you’re signed in on and the problems you reported. Passwords and sign-in keys are never in it.')}
+      </p>
+      <SaveFiles page="/account">
+        <a className="btn-quiet" href={withBase('/api/me/export')} download={`bookend-my-data-${day}.json`}>{t('Download (JSON)')}</a>
+        <a className="btn-quiet" href={withBase('/api/me/export.zip')} download={`bookend-my-data-${day}.zip`}>{t('Download (CSV files, zipped)')}</a>
+      </SaveFiles>
+      <p className="text-sm text-zinc-400">
+        {t('What Bookend keeps, and why, is in the {page}.', {
+          page: <a href={withBase('/privacy')} className="text-sky-400 underline underline-offset-2">{t('privacy policy')}</a>,
+        })}
+      </p>
+    </section>
   );
 }
 
@@ -141,30 +172,33 @@ function Devices({ onSignedOut }) {
 
   return (
     <div id="devices" className="card scroll-mt-20 space-y-3">
-      <h2 className="text-lg font-medium">Your devices</h2>
-      <p className="text-sm text-zinc-400">The browsers, phones and TVs signed in as you.</p>
-      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-      {!devices && !error && <p className="text-sm text-zinc-400">Loading…</p>}
+      <h2 className="text-lg font-medium">{t('Your devices')}</h2>
+      <p className="text-sm text-zinc-400">{t('The browsers, phones and TVs signed in as you.')}</p>
+      {error && <Problem error={error} />}
+      {!devices && !error && <Loading shape="lines" />}
       {devices && (
-        <ul className="divide-y divide-zinc-800" aria-label="Your devices">
-          {devices.map((d) => (
-            <li key={d.id} className="flex items-center gap-3 py-2">
-              <div className="min-w-0 flex-1">
-                <p className="truncate">{d.name || 'Web browser'}</p>
-                <p className="text-xs text-zinc-500">
-                  {d.this_device ? 'This device' : `Last used ${ago(d.last_used_at)}`}
-                </p>
-              </div>
-              <button type="button" className="btn-quiet text-sm" disabled={busy === d.id}
-                aria-label={`Sign out ${d.name || 'Web browser'}${d.this_device ? ' (this device)' : ''}`}
-                onClick={() => signOut(d)}>
-                Sign out
-              </button>
-            </li>
-          ))}
+        <ul className="divide-y divide-zinc-800" aria-label={t('Your devices')}>
+          {devices.map((d) => {
+            const name = d.name || t('Web browser');
+            return (
+              <li key={d.id} className="flex items-center gap-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate">{name}</p>
+                  <p className="text-xs text-zinc-500">
+                    {d.this_device ? t('This device') : t('Last used {when}', { when: ago(d.last_used_at) })}
+                  </p>
+                </div>
+                <button type="button" className="btn-quiet text-sm" disabled={busy === d.id}
+                  aria-label={d.this_device ? t('Sign out {name} (this device)', { name }) : t('Sign out {name}', { name })}
+                  onClick={() => signOut(d)}>
+                  {t('Sign out')}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
-      <Link to="/link-tv" className="btn-quiet inline-block">Link a TV</Link>
+      <Link to="/link-tv" className="btn-quiet inline-block">{t('Link a TV')}</Link>
     </div>
   );
 }
@@ -172,28 +206,69 @@ function Devices({ onSignedOut }) {
 export default function Account({ user, onDeleted }) {
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4">
+      <h1 className="sr-only">{t('My account')}</h1>
       <AccountCard user={user} />
       <Devices onSignedOut={onDeleted} />
       <KindleCard user={user} />
+      <MoveOverCard />
+      <YourData />
       {user.type !== 'root' && <DeleteAccount onDeleted={onDeleted} />}
-      <p className="text-xs text-zinc-500">
-        Bookend’s version and help are in <Link to="/settings/about" className="hover:underline">Settings, About</Link>.{' '}
-        <a href="/privacy" className="hover:underline">Privacy</a>
-      </p>
+      <About user={user} />
     </div>
+  );
+}
+
+// My account > About, for everyone (DESIGN-RULES A7.1): which Bookend this
+// is, and where to get help. Admins find more on System > Status.
+function About({ user }) {
+  const { hash } = useLocation();
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    api('/system/status').then(setStatus).catch((e) => setError(e.message));
+  }, []);
+
+  // /account#about (and the old Settings > About address) open here.
+  useEffect(() => {
+    if (hash !== '#about') return;
+    const card = document.getElementById('about');
+    if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start' });
+  }, [hash, status]);
+
+  const abs = status && status.audiobookshelf;
+  return (
+    <section id="about" aria-labelledby="about-title" className="card scroll-mt-20 space-y-3">
+      <h2 id="about-title" className="text-lg font-medium">{t('About')}</h2>
+      <p className="text-sm text-zinc-400">{t('Which Bookend this is. Say the version when you report a bug.')}</p>
+      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+      <SavedList label={t('About')} rows={[
+        [t('Version'), status ? status.version : t('Checking…')],
+        abs && ['Audiobookshelf', abs.reachable ? (abs.version ? t('Version {version}', { version: abs.version }) : t('Connected')) : t('Not reachable')],
+        ...HelpRows(),
+      ]} />
+      {user.is_admin && (
+        <p className="text-sm text-zinc-400">
+          {t('Health, disk space and where Bookend keeps its data are on {page}.', {
+            page: <Link to="/system/status" className="text-sky-400 underline underline-offset-2">{t('System, Status')}</Link>,
+          })}
+        </p>
+      )}
+    </section>
   );
 }
 
 function AccountCard({ user }) {
   return (
     <div className="card">
-      <h2 className="mb-1 text-lg font-medium">My account</h2>
+      <h2 className="mb-1 text-lg font-medium">{t('My account')}</h2>
       <p className="mb-4 text-sm text-zinc-400">
-        Signed in as {user.username}
-        {user.is_admin ? ' (admin)' : ''}.
+        {user.is_admin
+          ? t('Signed in as {name} (admin).', { name: user.username })
+          : t('Signed in as {name}.', { name: user.username })}
       </p>
       {user.type === 'guest' ? (
-        <p className="text-sm text-zinc-400">Guest accounts can't change their password.</p>
+        <p className="text-sm text-zinc-400">{t("Guest accounts can't change their password.")}</p>
       ) : (
         <ChangePassword />
       )}

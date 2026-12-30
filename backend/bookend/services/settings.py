@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy.orm import Session
 
 from ..models import AccountSettings, BookSpeed
+from ..words import tr
 
 log = logging.getLogger(__name__)
 
@@ -49,14 +50,14 @@ class PlayerSettings(BaseModel):
     @classmethod
     def _off_or_five(cls, v: int) -> int:
         if 0 < v < 5:
-            raise ValueError("Use 0 to turn it off, or at least 5 seconds.")
+            raise ValueError(tr("Use 0 to turn it off, or at least 5 seconds."))
         return v
 
     @field_validator("sleep_minutes")
     @classmethod
     def _sleep_choices(cls, v: list[int]) -> list[int]:
         if any(m < 1 or m > 480 for m in v):
-            raise ValueError("Sleep timer choices are 1 to 480 minutes.")
+            raise ValueError(tr("Sleep timer choices are 1 to 480 minutes."))
         return sorted(set(v))
 
 
@@ -82,6 +83,9 @@ class ReaderSettings(BaseModel):
     comic_fit: Literal["screen", "width", "height"] = "screen"
     # "auto": right to left in manga libraries, left to right elsewhere.
     comic_direction: Literal["auto", "ltr", "rtl"] = "auto"
+    # Pages at a time. "auto": two side by side when the window is wider
+    # than it is tall, one when it is upright.
+    comic_spread: Literal["auto", "single", "double"] = "auto"
 
     @field_validator("line_spacing")
     @classmethod

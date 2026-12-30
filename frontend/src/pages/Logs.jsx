@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { LEAST_MS, NothingFound, Placeholders, SearchButton, SearchingNote, useSearching } from '../components/Searching.jsx';
+import { t } from '../i18n.js';
 
 const LEVELS = ['', 'INFO', 'WARNING', 'ERROR'];
 const COLORS = { ERROR: 'text-red-400', CRITICAL: 'text-red-400', WARNING: 'text-amber-400', INFO: 'text-zinc-300', DEBUG: 'text-zinc-500' };
@@ -17,43 +18,50 @@ export default function Logs() {
 
   // It looks again with every letter, so the lines already here stay until the
   // newest answer comes (placeholders would only flash). Refresh clears them.
-  const load = useCallback(() => {
+  const lookUp = useCallback(() => {
     const params = new URLSearchParams();
     if (level) params.set('level', level);
     if (words) params.set('q', words);
     const path = `/system/logs${params.toString() ? `?${params}` : ''}`;
-    setError(null);
     run({ words, key: path, least: words ? LEAST_MS : 0 }, () => api(path), (r) => setData({ ...r, words }), setError);
   }, [level, words, run]);
 
+  // New words or a new level: the last problem goes as they're looked for.
+  const [asked, setAsked] = useState({ level, words });
+  if (asked.level !== level || asked.words !== words) {
+    setAsked({ level, words });
+    setError(null);
+  }
+
   useEffect(() => {
-    load();
-  }, [load]);
+    lookUp();
+  }, [lookUp]);
 
   const refresh = () => {
     setData(null);
-    load();
+    setError(null);
+    lookUp();
   };
 
   return (
     <div className="card mx-auto w-full max-w-6xl">
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-lg font-medium">Logs</h2>
-        <select className="field w-auto" aria-label="Level" value={level} onChange={(e) => setLevel(e.target.value)}>
+        <h1 className="mr-auto text-lg font-medium">{t('Logs')}</h1>
+        <select className="field w-auto" aria-label={t('Level')} value={level} onChange={(e) => setLevel(e.target.value)}>
           {LEVELS.map((l) => (
-            <option key={l} value={l}>{l ? `${l} and up` : 'Everything'}</option>
+            <option key={l} value={l}>{l ? t('{level} and up', { level: l }) : t('Everything')}</option>
           ))}
         </select>
-        <input className="field min-w-0 flex-1 sm:w-48 sm:flex-none" placeholder="Look for…" aria-label="Look for" value={q}
+        <input className="field min-w-0 flex-1 sm:w-48 sm:flex-none" placeholder={t('Look for…')} aria-label={t('Look for')} value={q}
           onChange={(e) => setQ(e.target.value)} />
-        <SearchButton type="button" searching={search.searching} className="btn-quiet min-w-32" onClick={refresh}>Refresh</SearchButton>
+        <SearchButton type="button" searching={search.searching} className="btn-quiet min-w-32" onClick={refresh}>{t('Refresh')}</SearchButton>
       </div>
       {/* Keeps its height, so the lines below don't jump with every letter. */}
       <div className="min-h-6">
         <SearchingNote search={search} />
         {/* Only for the words in the box now: an old one is gone as soon as they change. */}
         {data && !search.searching && data.words === words && data.entries.length === 0 && (
-          words ? <NothingFound words={words} /> : <p className="text-sm text-zinc-400">Nothing logged yet.</p>
+          words ? <NothingFound words={words} /> : <p className="text-sm text-zinc-400">{t('Nothing logged yet.')}</p>
         )}
       </div>
       {search.searching && !data && <Placeholders shape="lines" />}

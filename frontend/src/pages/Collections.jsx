@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../api.js';
+import { t, tp } from '../i18n.js';
 import { Cover } from '../components/BookCard.jsx';
 import { withWidth } from '../format.js';
+import { Loading, Problem } from '../components/States.jsx';
 
 // A collection's picture: its first books' covers, four to a square.
 export function Mosaic({ covers, cover, name }) {
@@ -28,14 +30,14 @@ export function collectionPath(c) {
 }
 
 function CollectionCard({ c }) {
-  const count = c.count == null ? '' : `${c.count} ${c.count === 1 ? 'book' : 'books'}`;
+  const count = c.count == null ? '' : tp(c.count, '{n} book', '{n} books');
   return (
     <Link to={collectionPath(c)} className="group block space-y-1" aria-label={`${c.name}${count ? `, ${count}` : ''}`}>
       <Mosaic covers={c.covers} cover={c.picture || c.cover} name={c.name} />
       <p className="line-clamp-2 text-sm font-medium group-hover:text-sky-400">{c.name}</p>
       <p className="text-xs text-zinc-400">
         {count}
-        {c.rule ? <span className="ml-1 rounded bg-zinc-800 px-1 text-sky-400">Automatic</span> : null}
+        {c.rule ? <span className="ml-1 rounded bg-zinc-800 px-1 text-sky-400">{t('Automatic')}</span> : null}
       </p>
     </Link>
   );
@@ -44,7 +46,7 @@ function CollectionCard({ c }) {
 function Shelf({ title, items, empty, children }) {
   return (
     <section className="space-y-3" aria-label={title}>
-      <h3 className="text-lg font-semibold">{title}</h3>
+      <h2 className="text-lg font-semibold">{title}</h2>
       {children}
       {items && items.length === 0 && <p className="text-sm text-zinc-400">{empty}</p>}
       {items && items.length > 0 && (
@@ -69,7 +71,7 @@ export default function Collections({ user }) {
   useEffect(() => {
     api('/collections')
       .then(setData)
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e));
     if (user && user.sees_comics) {
       api('/comics/collections')
         .then(setComics)
@@ -93,29 +95,29 @@ export default function Collections({ user }) {
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-xl font-semibold">Collections</h2>
-        {user && user.is_admin && <Link className="btn-quiet" to="/collections/automatic">Automatic collections</Link>}
+        <h1 className="text-xl font-semibold">{t('Collections')}</h1>
+        {user && user.is_admin && <Link className="btn-quiet" to="/collections/automatic">{t('Automatic collections')}</Link>}
       </div>
-      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-      {!data && !error && <p className="text-sm text-zinc-400">Loading…</p>}
+      {error && <Problem error={error} />}
+      {!data && !error && <Loading shape="books" />}
       {data && (
         <>
-          <Shelf title="Yours" items={data.mine}
-            empty="Only you see these. Make one here, or add a book to one from its page.">
+          <Shelf title={t('Yours')} items={data.mine}
+            empty={t('Only you see these. Make one here, or add a book to one from its page.')}>
             <form className="flex flex-wrap items-end gap-2" onSubmit={make} noValidate>
               <label className="space-y-1 text-sm">
-                <span className="block text-zinc-400">New collection</span>
-                <input className="field" maxLength={100} value={name} placeholder="Bedtime stories"
+                <span className="block text-zinc-400">{t('New collection')}</span>
+                <input className="field" maxLength={100} value={name} placeholder={t('Bedtime stories')}
                   onChange={(e) => setName(e.target.value)} />
               </label>
-              <button className="btn" disabled={busy || !name.trim()}>Make it</button>
+              <button className="btn" disabled={busy || !name.trim()}>{t('Make it')}</button>
             </form>
           </Shelf>
-          <Shelf title="Shared" items={data.shared}
+          <Shelf title={t('Shared')} items={data.shared}
             empty={data.can_share
-              ? 'None yet. Make one from a book’s page (Add to a collection), or set up automatic ones.'
-              : 'None yet.'} />
-          {comics && comics.length > 0 && <Shelf title="Comics" items={comics} />}
+              ? t('None yet. Make one from a book’s page (Add to a collection), or set up automatic ones.')
+              : t('None yet.')} />
+          {comics && comics.length > 0 && <Shelf title={t('Comics')} items={comics} />}
         </>
       )}
     </div>

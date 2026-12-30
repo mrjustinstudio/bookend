@@ -27,6 +27,8 @@ import time
 from dataclasses import dataclass
 from threading import Lock
 
+from ..words import tr
+
 ALPHABET = "BCDFGHJKMNPQRSTVWXZ23456789"
 CODE_LENGTH = 8
 LINK_SECONDS = 600
@@ -104,9 +106,9 @@ class TvLinks:
         with self._lock:
             self._tidy(now)
             if len(self._waiting) >= MAX_WAITING:
-                raise TooMany("Too many TVs are linking right now. Try again in a few minutes.")
+                raise TooMany(tr("Too many TVs are linking right now. Try again in a few minutes."))
             if sum(1 for w in self._waiting.values() if w.address == address) >= MAX_WAITING_PER_ADDRESS:
-                raise TooMany("This TV has asked for too many codes. Try again in a few minutes.")
+                raise TooMany(tr("This TV has asked for too many codes. Try again in a few minutes."))
             secret = secrets.token_urlsafe(32)
             code = self._new_code()
             key = _hash(secret)

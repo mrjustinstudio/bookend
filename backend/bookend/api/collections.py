@@ -17,9 +17,11 @@ from sqlalchemy.orm import Session
 from ..auth import current_sign_in, require_admin
 from ..db import get_session
 from ..models import Account, CollectionRule, SignIn
-from ..services import collections, collector, connections, versions
+from ..services import collections, collector, connections, limits, versions
 from ..services.abs import AbsClient
 from ..services.bindarr import BindarrError
+from ..words import tr
+from .bounds import RowId
 from .comics import KavitaId, comics_reader, with_kavita
 from .common import as_this_person
 from .library import PICTURE_CACHE, _comics_for
@@ -138,7 +140,7 @@ def get_shared(
 
 @router.get("/collections/mine/{cid}")
 def get_mine(
-    cid: int, request: Request, row: SignIn = Depends(current_sign_in), db: Session = Depends(get_session)
+    cid: RowId, request: Request, row: SignIn = Depends(current_sign_in), db: Session = Depends(get_session)
 ) -> dict:
     return _run(
         request,
@@ -192,7 +194,7 @@ def make_mine(
 
 @router.patch("/collections/mine/{cid}")
 def change_mine(
-    cid: int, body: MineChange, row: SignIn = Depends(current_sign_in), db: Session = Depends(get_session)
+    cid: RowId, body: MineChange, row: SignIn = Depends(current_sign_in), db: Session = Depends(get_session)
 ) -> dict:
     try:
         collections.change_personal(
@@ -210,7 +212,7 @@ def change_mine(
 
 @router.post("/collections/mine/{cid}/items")
 def add_to_mine(
-    cid: int,
+    cid: RowId,
     body: Ref,
     request: Request,
     row: SignIn = Depends(current_sign_in),
@@ -232,7 +234,7 @@ def add_to_mine(
 
 @router.delete("/collections/mine/{cid}/items/{source}/{item_id}")
 def remove_from_mine(
-    cid: int,
+    cid: RowId,
     source: Source,
     item_id: AbsId,
     request: Request,
@@ -254,7 +256,9 @@ def remove_from_mine(
 
 
 @router.delete("/collections/mine/{cid}")
-def delete_mine(cid: int, row: SignIn = Depends(current_sign_in), db: Session = Depends(get_session)) -> dict:
+def delete_mine(
+    cid: RowId, row: SignIn = Depends(current_sign_in), db: Session = Depends(get_session)
+) -> dict:
     try:
         collections.delete_personal(db, row.account_id, cid)
     except collections.CollectionProblem as e:
@@ -364,7 +368,7 @@ def delete_shared(
 def _rule(db: Session, rule_id: int) -> CollectionRule:
     row = db.get(CollectionRule, rule_id)
     if row is None:
-        raise HTTPException(status_code=404, detail="That automatic collection isn't there any more.")
+        raise HTTPException(status_code=404, detail=tr("That automatic collection isn't there any more."))
     return row
 
 
@@ -374,7 +378,7 @@ def _check(kind: str, rule: dict) -> None:
     except collections.CollectionProblem as e:
         raise _problem(e) from None
     if len(json.dumps(rule)) > 10_000:
-        raise HTTPException(status_code=422, detail="That rule is too long.")
+        raise HTTPException(status_code=422, detail=tr("That rule is too long."))
 
 
 def _run_rules(request: Request, db: Session, only: int | None = None, *, quiet: bool = False) -> dict:
@@ -455,7 +459,9 @@ def make_rule(
 ) -> dict:
     _check(body.kind, body.rule)
     if db.scalar(select(CollectionRule).where(func.lower(CollectionRule.name) == body.name.strip().lower())):
-        raise HTTPException(status_code=409, detail="There's an automatic collection with that name already.")
+        raise HTTPException(
+            status_code=409, detail=tr("There's an automatic collection with that name already.")
+        )
     now = int(time.time())
     row = CollectionRule(
         name=body.name.strip(),
@@ -476,7 +482,7 @@ def make_rule(
 
 @router.patch("/admin/collection-rules/{rule_id}")
 def change_rule(
-    rule_id: int,
+    rule_id: RowId,
     body: RuleChange,
     request: Request,
     _: Account = Depends(require_admin),
@@ -494,7 +500,7 @@ def change_rule(
         )
         if taken:
             raise HTTPException(
-                status_code=409, detail="There's an automatic collection with that name already."
+                status_code=409, detail=tr("There's an automatic collection with that name already.")
             )
         row.name = body.name.strip()
     if body.description is not None:
@@ -517,7 +523,7 @@ def run_rules(
 
 @router.post("/admin/collection-rules/{rule_id}/run")
 def run_rule(
-    rule_id: int, request: Request, _: Account = Depends(require_admin), db: Session = Depends(get_session)
+    rule_id: RowId, request: Request, _: Account = Depends(require_admin), db: Session = Depends(get_session)
 ) -> dict:
     _rule(db, rule_id)
     return _run_rules(request, db, only=rule_id)
@@ -525,7 +531,7 @@ def run_rule(
 
 @router.delete("/admin/collection-rules/{rule_id}")
 def delete_rule(
-    rule_id: int,
+    rule_id: RowId,
     request: Request,
     keep: bool = Query(False),
     row: SignIn = Depends(current_sign_in),
@@ -545,37 +551,75 @@ def delete_rule(
 # --- comics: Kavita's collections ----------------------------------------------------
 
 
+def _series_id(s: dict):
+    return s.get("id", s.get("seriesId"))
+
+
+def _seen_series(kavita, person: limits.Limits, cid: int) -> tuple[list, int]:
+    """The ids of a Kavita collection's series that they may read, and how
+    many it has in all."""
+    every = [i for i in (_series_id(s) for s in kavita.collection_series(cid)) if i is not None]
+    return [i for i in every if person.comic(i)], len(every)
+
+
 @router.get("/comics/collections")
 def get_comic_collections(
-    request: Request, _: Account = Depends(comics_reader), db: Session = Depends(get_session)
+    request: Request, account: Account = Depends(comics_reader), db: Session = Depends(get_session)
 ) -> list[dict]:
-    found = with_kavita(request, db, lambda k: k.collections())
-    return [
-        {
-            "id": str(c["id"]),
-            "name": c.get("title") or c.get("name") or "Collection",
-            "description": c.get("summary") or "",
-            "count": c.get("itemCount"),
-            "cover": f"/api/comics/collections/{c['id']}/cover",
-            "kind": "comics",
-        }
-        for c in found
-        if isinstance(c.get("id"), int)
-    ]
+    person = limits.limits_for(db, account)
+
+    def run(kavita):
+        found = [c for c in kavita.collections() if isinstance(c.get("id"), int)]
+        # Someone with a highest age rating sees only the collections with a
+        # series they may read, counted and pictured by those alone (a
+        # collection's own picture is made from all its series).
+        seen = {c["id"]: _seen_series(kavita, person, c["id"]) for c in found} if person.rated else {}
+        return found, seen
+
+    found, seen = with_kavita(request, db, run)
+    out = []
+    for c in found:
+        count, cover = c.get("itemCount"), f"/api/comics/collections/{c['id']}/cover"
+        if person.rated:
+            ids, every = seen[c["id"]]
+            if not ids:
+                continue
+            count = len(ids)
+            if len(ids) < every:
+                cover = f"/api/comics/series/{ids[0]}/cover"
+        out.append(
+            {
+                "id": str(c["id"]),
+                "name": c.get("title") or c.get("name") or "Collection",
+                "description": c.get("summary") or "",
+                "count": count,
+                "cover": cover,
+                "kind": "comics",
+            }
+        )
+    return out
 
 
 @router.get("/comics/collections/{cid}")
 def get_comic_collection(
-    cid: KavitaId, request: Request, _: Account = Depends(comics_reader), db: Session = Depends(get_session)
+    cid: KavitaId,
+    request: Request,
+    account: Account = Depends(comics_reader),
+    db: Session = Depends(get_session),
 ) -> dict:
     def run(kavita):
         about = next((c for c in kavita.collections() if c.get("id") == cid), None)
         if about is None:
-            raise HTTPException(status_code=404, detail="That collection isn't in Kavita any more.")
+            raise HTTPException(status_code=404, detail=tr("That collection isn't in Kavita any more."))
         series = kavita.collection_series(cid)
         return about, series
 
     about, series = with_kavita(request, db, run)
+    person = limits.limits_for(db, account)
+    every = len(series)
+    series = [s for s in series if person.comic(s.get("id", s.get("seriesId")))]
+    if every and not series:  # all of it is hidden from them: as if it weren't there
+        raise HTTPException(status_code=404, detail=tr("That collection isn't in Kavita any more."))
     items = [
         {
             "id": str(s.get("id", s.get("seriesId"))),
@@ -606,9 +650,21 @@ def get_comic_collection(
 
 @router.get("/comics/collections/{cid}/cover")
 def get_comic_collection_cover(
-    cid: KavitaId, request: Request, _: Account = Depends(comics_reader), db: Session = Depends(get_session)
+    cid: KavitaId,
+    request: Request,
+    account: Account = Depends(comics_reader),
+    db: Session = Depends(get_session),
 ) -> Response:
-    content, kind = with_kavita(
-        request, db, lambda k: k.picture("/api/Image/collection-cover", collectionTagId=cid)
-    )
+    person = limits.limits_for(db, account)
+
+    def run(kavita):
+        if person.rated:
+            ids, every = _seen_series(kavita, person, cid)
+            if not ids:
+                raise HTTPException(status_code=404, detail=tr("That collection isn't in Kavita any more."))
+            if len(ids) < every:  # its own picture would show the others
+                return kavita.picture("/api/Image/series-cover", seriesId=ids[0])
+        return kavita.picture("/api/Image/collection-cover", collectionTagId=cid)
+
+    content, kind = with_kavita(request, db, run)
     return Response(content, media_type=kind, headers={"Cache-Control": PICTURE_CACHE})

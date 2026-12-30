@@ -3,14 +3,15 @@ import { Link } from 'react-router';
 import { api } from '../api.js';
 import ChapterFinder from '../components/ChapterFinder.jsx';
 import { formatDuration } from '../format.js';
+import { t, tp } from '../i18n.js';
 
 function details(book) {
   return [
     book.author,
     formatDuration(book.duration),
-    `${book.files} file${book.files === 1 ? '' : 's'}`,
-    book.chapters === 0 ? 'no chapters' : 'one chapter',
-    book.asin ? `ASIN ${book.asin}` : 'no ASIN',
+    tp(book.files, '{n} file', '{n} files'),
+    book.chapters === 0 ? t('no chapters') : t('one chapter'),
+    book.asin ? t('ASIN {asin}', { asin: book.asin }) : t('no ASIN'),
     book.library,
   ].filter(Boolean).join(' · ');
 }
@@ -33,27 +34,25 @@ export default function Chapters() {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4">
       <div>
-        <h2 className="text-xl font-semibold">Chapters</h2>
+        <h1 className="text-xl font-semibold">{t('Chapters')}</h1>
         <p className="max-w-3xl text-sm text-zinc-400">
-          Audiobooks with one chapter or none, so there’s nothing to skip between. Find chapters finds the
-          book on Audible (by its ASIN, or by title and author when it has none) and shows Audible’s list
-          next to your file before anything is saved.
+          {t('Audiobooks with one chapter or none, so there’s nothing to skip between. Find chapters finds the book on {site} (by its ASIN, or by title and author when it has none) and shows {site}’s list next to your file before anything is saved.', { site: 'Audible' })}
         </p>
       </div>
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-      {!data && !error && <p className="text-sm text-zinc-400">Looking through the library…</p>}
+      {!data && !error && <p className="text-sm text-zinc-400">{t('Looking through the library…')}</p>}
       {data && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-zinc-300">
             {data.books.length
-              ? `${data.books.length} of ${data.checked} audiobooks have one chapter or none.`
-              : `All ${data.checked} audiobooks have chapters.`}
+              ? tp(data.books.length, '{n} of {checked} audiobooks have one chapter or none.', '{n} of {checked} audiobooks have one chapter or none.', { checked: data.checked })
+              : tp(data.checked, 'All {n} audiobooks have chapters.', 'All {n} audiobooks have chapters.')}
           </p>
           {data.books.length > 0 && (
             <label htmlFor="with-asin" className="check">
               <input id="with-asin" type="checkbox" className="h-5 w-5 accent-sky-500" checked={withAsin}
                 onChange={(e) => setWithAsin(e.target.checked)} />
-              <span className="text-sm">Only books with an ASIN</span>
+              <span className="text-sm">{t('Only books with an ASIN')}</span>
             </label>
           )}
         </div>
@@ -65,11 +64,11 @@ export default function Chapters() {
               <div className="min-w-0 flex-1">
                 <Link to={`/book/${b.id}`} className="font-medium hover:text-sky-400">{b.title}</Link>
                 <p className="text-sm text-zinc-400">{details(b)}</p>
-                {saved[b.id] && <p className="text-sm text-emerald-400">Saved {saved[b.id]} chapters.</p>}
+                {saved[b.id] && <p className="text-sm text-emerald-400">{tp(saved[b.id], 'Saved {n} chapter.', 'Saved {n} chapters.')}</p>}
               </div>
               <button type="button" className="btn-quiet" aria-expanded={open === b.id}
                 onClick={() => setOpen(open === b.id ? null : b.id)}>
-                {open === b.id ? 'Close' : 'Find chapters'}
+                {open === b.id ? t('Close') : t('Find chapters')}
               </button>
             </div>
             {open === b.id && (

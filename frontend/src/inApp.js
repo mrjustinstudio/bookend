@@ -2,7 +2,8 @@
 // the rest) drop the website's own header, menu and player bar: the app has
 // its own bar with Back and the page's title. The app opens those pages
 // through its one-time pass, which adds ?in_app=1; the page remembers it for
-// as long as the app's page view is open.
+// as long as the app's page view is open. The app's light or dark look comes
+// along as ?look= (public/look.js keeps it); both leave the address here.
 
 const KEY = 'bookend.inApp';
 
@@ -15,6 +16,7 @@ export function noteInApp(location = window.location, history = window.history) 
     // no storage: the page still opens, with the website's header
   }
   params.delete('in_app');
+  params.delete('look');
   const rest = params.toString();
   history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`);
 }

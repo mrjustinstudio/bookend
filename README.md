@@ -17,13 +17,21 @@ Reading shelves of audiobook and ebook covers](docs/images/home.png)
   and keyboard keys, a pop-out player, and your place kept across devices. Every amount is yours to
   change in Settings.
 - **Read**: EPUB, MOBI, AZW3 and PDF in the browser, with themes (including E-Ink and Night), fonts,
-  warmth and dim, and full screen. Comics from Kavita, manga right to left.
+  warmth and dim, and full screen. Comics from Kavita, manga right to left, two pages side by side on a wide
+  screen (the cover and wide pages alone), and zoom: pinch, double-tap the middle, or Ctrl + wheel.
 - **One card per book** across libraries, with every copy (audiobook, ebook, comic) on its page.
 - **Collections**: your own, shared ones, Kavita's, and automatic ones kept up to date by a rule.
 - **Your own covers**, a shared gallery of pictures, and **Report a problem** for anyone.
 - **Automatic matching** and chapters from Audible through Audiobookshelf, and descriptions from
   Open Library for books that have none.
-- **Send to Kindle**, **Link a TV** with a code, and admin pages for users, connections and logs.
+- **Send to Kindle**, **Link a TV** with a code, and every admin page under More (or the whole website in the phone's browser).
+- **Keyboard shortcuts** (`/` or Ctrl/⌘ K for Search, `?` lists them all), and for admins a
+  **Restart** in the account menu that reloads the page when Bookend is back.
+- **Move over from BookLore or Grimmory**: everyone's shelves, finished books, places and
+  bookmarks (comics in Kavita too), shown first, backed up, and undoable.
+- **Five languages** on the website and in the phone, Apple TV and car apps (English, Deutsch,
+  Español, Français, Português (Brasil)), picked once per account under Language in the account
+  menu (More > Language on the phone), or each browser's and device's own.
 
 ## Install with Docker
 
@@ -45,8 +53,12 @@ comics) and Bindarr (lists for automatic collections) are optional.
    Audiobookshelf user name and password.
 5. Open **Connections** and paste the keys (next section).
 
-The image is `ghcr.io/mrjustinstudio/bookend` for amd64 and arm64: `:latest`, or a version such as
-`:0.9.0`. To update: `docker compose pull`, then `docker compose up -d`. To build it from this
+The image is `ghcr.io/mrjustinstudio/bookend` for amd64 and arm64. `:latest` is the stable version;
+use `:beta` to try the next one early, or a version such as `:1.0.0` (no "v"), `:1.0` or `:1` to stay
+on it. Each release's image is signed, and comes with a parts list (an SPDX SBOM) on its GitHub
+release page; check an image with
+`gh attestation verify oci://ghcr.io/mrjustinstudio/bookend:<version> --owner mrjustinstudio`.
+To update: `docker compose pull`, then `docker compose up -d`. To build it from this
 repository instead, swap the `image:` line in `docker-compose.yml` for `build: .` and run
 `docker compose up -d --build`.
 
@@ -70,6 +82,7 @@ Settings come from `.env` (or the container's environment).
 | `BOOKEND_KAVITA_URL` | `http://127.0.0.1:5000` | Kavita, for comics (optional) |
 | `BOOKEND_BINDARR_URL` | (none) | Bindarr, whose lists can feed automatic collections (optional) |
 | `BOOKEND_TRUSTED_PROXIES` | `127.0.0.1` | Reverse proxies whose forwarded headers are believed: just the proxy's own address (below) |
+| `BOOKEND_URL_BASE` | (none) | A path to serve Bookend under, like `/bookend`, behind a reverse proxy (below) |
 | `BOOKEND_SESSION_IDLE_DAYS` | `30` | A device unused this long is signed out |
 | `BOOKEND_LOG_LEVEL` | `INFO` | Log detail |
 | `BOOKEND_PORT` | `7990` | Port to listen on |
@@ -82,7 +95,37 @@ Settings come from `.env` (or the container's environment).
 
 `./data` next to `docker-compose.yml` (`/data` inside the container) holds the database, the logs,
 the pictures people upload, and each signed-in device's Audiobookshelf keys and the keys pasted on
-Connections. Back it up, and keep it private.
+Connections, and Bookend's own backups (`backups/`). Back it up, and keep it private.
+
+### Backups and restoring
+
+Admins have **Settings > Backups** on the website:
+
+- **Back up now**, and a list of backups with their date, size and the Bookend version that made
+  them. Each can be downloaded, restored or deleted.
+- **Daily backup** (on to start with): one a day, keeping the newest 7 (up to 30). Backups made by
+  hand, and the one made before each restore, stay until someone deletes them.
+- **Restore** a listed backup, or one uploaded from your computer. Bookend checks the file first,
+  always makes a fresh backup of how things are, then puts the backup in place and brings it up to
+  date for this version. A backup from a newer Bookend is turned down.
+
+A backup is a zip holding Bookend's database (every account's settings and sign-ins, collections,
+reports, comic places, matching history, Bookend's settings and the keys pasted on Connections) and
+a small description. It never holds books, audio, comics, listening progress (that's
+Audiobookshelf's) or the pictures people upload (back up `pictures/` in the data folder for those).
+**A backup contains your keys: keep it private.**
+
+### Updates
+
+Your database is safe across updates: each one has a version number, and a newer Bookend brings
+an older database up to date step by step when it starts (an older Bookend won't open a newer
+database). Back up before a big update anyway.
+
+Once a day Bookend asks GitHub for its newest release (only that address, with no sign-in and
+nothing about your server). When a newer full release is out, admins see a small note at the top
+of the website and a count on **System**, and **System > Updates** shows every version's notes;
+test versions (a version with a hyphen, like `1.0.0-beta.1`) are never offered. Turn the check
+off under **Backups > New versions**. Offline servers just don't hear.
 
 Bookend runs as `PUID:PGID`, not root, the way the *arr images do. On start it hands the data
 folder to that user if anything in it belongs to someone else (a folder made by an older image that
@@ -96,6 +139,29 @@ For HTTPS from outside your home, put a reverse proxy in front of port 7990 and 
 (for the wrong-password limit) and marks its cookie Secure. List only the proxy: any address listed
 may claim to be anyone. A proxy that reaches Bookend through Docker's network shows up as that
 network's gateway, often `172.17.0.1`; `docker network inspect bridge` shows it.
+
+### Under a path
+
+To share one address with other apps (`https://example.com/bookend` instead of a name of its own),
+set `BOOKEND_URL_BASE=/bookend` and send that path to Bookend. The proxy may pass the path on or
+take it off; Bookend answers either way, and still answers on port 7990 without it (the
+container's health check uses that). The base may hold letters, digits and `- . _ ~`, and can't
+start with `/api`. For example, with nginx:
+
+```nginx
+location /bookend/ {
+    proxy_pass http://127.0.0.1:7990;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+Or with Caddy: `handle /bookend* { reverse_proxy 127.0.0.1:7990 }`.
+
+In the phone and TV apps, type the whole address, path included:
+`https://example.com/bookend`. Without `BOOKEND_URL_BASE` (the default) Bookend lives at the
+root of its address, as before.
 
 ## What it does
 
@@ -170,7 +236,7 @@ sees where their reports stand: "Reported", then "Fixed" or "Closed by an admin"
 same thing again while it's open adds the note to the one report; 50 open reports per person at
 most (`reports` table, `POST /api/items/{id}/reports`).
 
-Admins get a **Reports** page with the open count beside it in the menu. Each report links to the
+Admins get a **Problems** page with the open count beside it in the menu. Each report links to the
 book; **Fix** opens the book with **Fix this book** open; **Mark fixed** and **Done, no change**
 close it (`GET /api/admin/reports`, `PATCH /api/admin/reports/{id}`).
 
@@ -211,6 +277,17 @@ The Library (and Comics) has a **Collections** tab; the phone app has a Collecti
    newer book), and every day; **Update now** runs them at once. They use the Audiobookshelf
    admin key. A rule named like an existing shared collection takes that one over; deleting a
    rule deletes its collections unless "keep" is ticked.
+
+### Bookmarks
+
+1. **Audiobooks** (the player on the website, and Bookmarks on the phone's player): bookmark the
+   time playing, with a note (it starts as the chapter's name). Tap a bookmark to go there; edit
+   its note or remove it. These are Audiobookshelf's own bookmarks, so ones made in its apps show
+   in Bookend and the other way round.
+2. **Ebooks** (the bookmark button in the reader's top bar, on the website and in the phone
+   apps): bookmark the page, with a note if you like, and go back to it later. A bookmarked page
+   shows a filled bookmark. Audiobookshelf keeps only times for bookmarks, so Bookend keeps these
+   itself (they're in its backups).
 
 ### Your own covers
 
@@ -255,9 +332,22 @@ list of every book in the library that shares them (one card per book; `GET /api
   Bookend too.
 - Wrong passwords: 5 per address and 10 per user name in 15 minutes, then a 15-minute wait.
   There's no limit for everyone at once, so strangers can't close signing in for everybody.
-- Bookend's pages only run Bookend's own scripts (a Content-Security-Policy), so a script inside
-  an ebook never runs. API answers can't run anything if opened on their own, and the audio
-  routes pass on only sound.
+- Bookend's pages only run Bookend's own scripts and use only its own styles, none inline (a
+  Content-Security-Policy), and the reader also takes a book's scripts out of each page as it
+  opens, so a script inside an ebook never runs. A book's own styles still show: the reader moves
+  them out of the page (`frontend/public/foliate/restyle.js`). A link in a book to another site
+  opens in its own tab. API answers can't run anything if opened on their own, and the audio routes
+  pass on only sound.
+- A saved key only goes to the address it was saved for: if `BOOKEND_ABS_URL`,
+  `BOOKEND_KAVITA_URL` or `BOOKEND_BINDARR_URL` changes, the key is sent nowhere until an admin
+  enters it again.
+- Age ratings and the kinds someone may see are checked on every route that gives out a title, its
+  file, cover or pictures, so typing an address doesn't get past them.
+- Requests are limited to 1 MB (backups, covers and pictures have their own limits), and a picture
+  that would open to a huge size is refused before it's read. Numbers too big for the database are
+  turned down.
+- Pages can't use the microphone, camera or location (a Permissions-Policy), load only Bookend's own
+  files, and other sites can't load Bookend's covers, files or audio.
 - Changes sent from another site's page with someone's cookie are turned down, including other
   sites under the same parent domain (a shared dynamic-DNS domain, say).
 - The phone app opens Bookend's web pages with a one-time pass, so the page never sees the
@@ -283,8 +373,13 @@ To report a security problem privately, see [SECURITY.md](SECURITY.md).
 - Guides (install, connecting apps, accounts, matching, away from home):
   [wiki.mrjustin.studio/bookend](https://wiki.mrjustin.studio/bookend). Bookend's website:
   [readbookend.app](https://readbookend.app).
-- Is it running? `http://<your-server>:7990/api/system/health` answers `{"ok":true}`. Admins
-  have a **Logs** page; `docker logs bookend` shows the same.
+- Is it working? `http://<your-server>:7990/api/system/health` answers `{"ok":true,"version":"…"}`,
+  or status 503 with `"ok":false` while Bookend can't reach its database or Audiobookshelf (Docker
+  then marks the container unhealthy). The open health check says only that and the version.
+  Admins see every check, Kavita and Bindarr included, with the database's version and size,
+  the last backup, the data folder and the disk space, on **System > Status**, and have a **Logs**
+  page; `docker logs bookend` shows the same. Everyone finds the version on **My account**,
+  under **About**.
 - Forgot a password? It's the Audiobookshelf password, so an admin sets a new one on Bookend's
   **Users** page (or in Audiobookshelf).
 
@@ -312,6 +407,21 @@ The checks on every push to main (`.github/workflows/test.yml`), and how to run 
 - Docker (when the server or the Dockerfile changed): the image builds, starts, answers its health
   check, and runs as user 1000.
 
+`.github/workflows/quality.yml` runs on each push, each release tag and weekly in the public
+repository (and anywhere when started by hand with **Run workflow**), against a throwaway copy of
+the demo walled off from the internet:
+- gitleaks over the whole history;
+- Semgrep;
+- Trivy on the image;
+- who each route answers: signed out every guarded route says 401, and kid (no admin, comics,
+  music or saving) gets 403 on those routes (`.github/scripts/route_guard_check.py`);
+- Schemathesis on every route, admin ones too;
+- the ZAP baseline;
+- Playwright with axe in light, dark and phone size;
+- Lighthouse.
+
+Its npm packages are in `quality/`, never in the app.
+
 Each push checks only the parts it changed, and pushes of only Markdown, `docs/` (except
 `docs/openapi.json`), licences or pictures start nothing; **Run workflow** on the Actions tab checks
 everything. Dependabot opens a pull request each Monday when the server's or website's packages,
@@ -327,8 +437,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.
 
 `docs/openapi.json` (OpenAPI 3.1) describes the routes other apps may use: signing in (including
 the code sign-in for TVs), the library, listening, reading, comics, collections, settings and
-reports. Admin routes and the helpers behind Bookend's own pages are left out and may change. The
-server itself shows no API docs pages.
+reports. Admin routes and the helpers behind Bookend's own pages are left out and may change.
+
+Every server shows the same description, live: `http://<your-server>:7990/docs` is a readable page
+(no sign-in needed) and `/openapi.json` is the file for tools.
 
 Which routes are described, and the words, are in `backend/bookend/openapi.py`. After changing a
 listed route, write the file again from the repo's top folder:
@@ -338,6 +450,15 @@ python scripts/export_openapi.py
 ```
 
 `tests/test_openapi.py` fails when the file is out of date (`--check` does the same by hand).
+
+The quality checks need every route, admin ones too, each marked with who may call it
+(`x-admin-only`, and `x-needs` for comics, music and saving). That full description isn't published
+or served; print it with:
+
+```sh
+cd backend
+python -m bookend.openapi > bookend-api.json
+```
 
 ## Roadmap
 

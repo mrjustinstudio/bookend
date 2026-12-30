@@ -1,3 +1,9 @@
+// Bookend: the page's one style as a blob: sheet, not a style attribute,
+// as Bookend's page rules allow no inline styles (restyle.js).
+let pageCSS
+const pageSheet = () => pageCSS ??= URL.createObjectURL(
+    new Blob(['body { margin: 0 }'], { type: 'text/css' }))
+
 export const makeComicBook = ({ entries, loadBlob, getSize }, file) => {
     const cache = new Map()
     const urls = new Map()
@@ -5,7 +11,7 @@ export const makeComicBook = ({ entries, loadBlob, getSize }, file) => {
         if (cache.has(name)) return cache.get(name)
         const src = URL.createObjectURL(await loadBlob(name))
         const page = URL.createObjectURL(
-            new Blob([`<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin: 0"><img src="${src}"></body></html>`], { type: 'text/html' }))
+            new Blob([`<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="${pageSheet()}"></head><body><img src="${src}"></body></html>`], { type: 'text/html' }))
         urls.set(name, [src, page])
         cache.set(name, page)
         return page

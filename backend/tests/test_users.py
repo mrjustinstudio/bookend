@@ -7,6 +7,7 @@ from bookend.db import SessionLocal
 from bookend.models import Account, ComicProgress, SignIn
 
 from .conftest import KID, client_for, sign_in
+from .fake_kavita import KEY as KAVITA_KEY
 from .fake_library import AUDIO, EBOOKS
 
 NEW_PASSWORD = "new kid password 2"
@@ -21,7 +22,7 @@ def admin_key(root, abs_server):
 def test_users_need_the_admin_key(root):
     r = root.get("/api/admin/users")
     assert r.status_code == 503
-    assert "Settings, under Connections" in r.json()["detail"]
+    assert "under Admin, Connections" in r.json()["detail"]
 
 
 def test_only_admins(kid, client):
@@ -61,10 +62,16 @@ def test_adding_someone(root, admin_key, app, abs_server, caplog):
     assert nana["type"] == "user" and nana["is_active"] is True
     assert nana["libraries"] == [AUDIO, EBOOKS] and nana["comics"] is True and nana["can_download"] is True
     assert "nana password 1" not in caplog.text
-    # She can sign in straight away, sees comics and only her libraries.
+    assert nana["kinds"] == ["audiobooks", "ebooks", "podcasts", "comics"]
+    # She can sign in straight away, sees comics (once Kavita is connected)
+    # and only her libraries.
     c = sign_in(app, {"username": "nana", "password": "nana password 1"})
     me = c.get("/api/auth/status").json()["user"]
+    assert me["sees_comics"] is False and me["kinds"] == ["audiobooks", "ebooks", "podcasts"]
+    assert root.put("/api/admin/connections/kavita", json={"key": KAVITA_KEY}).status_code == 200
+    me = c.get("/api/auth/status").json()["user"]
     assert me["sees_comics"] is True and me["can_download"] is True
+    assert me["kinds"] == ["audiobooks", "ebooks", "podcasts", "comics"]
     libs = {lib["name"] for lib in c.get("/api/libraries").json()}
     assert libs == {"Audiobooks", "eBooks"}
 
@@ -171,4 +178,4 @@ def test_the_root_account_cant_delete_itself(root, admin_key):
 def test_deleting_your_account_needs_the_admin_key(kid):
     r = kid.post("/api/me/delete", json={"password": KID["password"]})
     assert r.status_code == 503
-    assert "Settings, under Connections" in r.json()["detail"]
+    assert "under Admin, Connections" in r.json()["detail"]

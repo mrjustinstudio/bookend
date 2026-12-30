@@ -87,3 +87,18 @@ def test_web_app_code_is_kept_and_the_page_is_checked(web_app):
     assert (
         web_app.get("/foliate/view.js", headers={"If-None-Match": module.headers["etag"]}).status_code == 304
     )
+
+
+def test_pages_and_answers_turn_off_features_and_other_sites(web_app):
+    """Permissions-Policy: no microphone, camera or location for any page;
+    and nothing of Bookend's can be loaded by another site (CORP), nor can a
+    page load another site's files (COEP)."""
+    for r in (web_app.get("/"), web_app.get("/api/system/health")):
+        policy = r.headers["permissions-policy"]
+        for off in ("microphone=()", "camera=()", "geolocation=()", "payment=()", "usb=()"):
+            assert off in policy
+        for ours in ("autoplay=(self)", "clipboard-write=(self)", "fullscreen=(self)"):
+            assert ours in policy
+        assert r.headers["cross-origin-embedder-policy"] == "require-corp"
+        assert r.headers["cross-origin-resource-policy"] == "same-origin"
+        assert r.headers["cross-origin-opener-policy"] == "same-origin"

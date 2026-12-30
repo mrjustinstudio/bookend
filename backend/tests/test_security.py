@@ -2,6 +2,9 @@
 re-checking people with Audiobookshelf, the phone's page pass, audio-only
 audio routes and the root account."""
 
+import re
+from pathlib import Path
+
 import httpx
 import pytest
 
@@ -42,6 +45,41 @@ def test_page_rules_keep_scripts_to_bookends_own_files():
     assert rules["frame-ancestors"] == "'self'"
     assert "blob:" in rules["frame-src"]  # the reader's book pages
     assert "data:" in rules["media-src"]  # the player's built-in silence that unlocks audio on iPhones
+    # No inline styles: React sets styles through the DOM, and the reader puts
+    # a book's own <style> blocks back as blob: style sheets (foliate/restyle.js).
+    assert rules["style-src"] == "'self' blob:"
+    assert "unsafe" not in PAGE_POLICY
+
+
+def _style_hashes(policy: str) -> list[str]:
+    rules = dict(part.split(" ", 1) for part in policy.split("; "))
+    assert rules["style-src"].startswith("'self' blob:")
+    assert "unsafe" not in policy
+    return re.findall(r"'sha256-([^']+)'", rules["style-src"])
+
+
+@pytest.mark.parametrize("path", ["/privacy", "/docs"])
+def test_the_servers_own_pages_allow_only_their_own_style(client, path):
+    import base64
+    import hashlib
+
+    r = client.get(path)
+    assert r.status_code == 200
+    blocks = re.findall(r"<style>(.*?)</style>", r.text, re.S)
+    assert len(blocks) == 1 and ' style="' not in r.text
+    want = base64.b64encode(hashlib.sha256(blocks[0].encode()).digest()).decode()
+    assert _style_hashes(r.headers["content-security-policy"]) == [want]
+
+
+def test_the_web_app_has_no_inline_styles():
+    """The built page and Bookend's own scripts write no <style> block or
+    style attribute the page rules would refuse."""
+    static = Path(__file__).resolve().parents[1] / "bookend" / "static"
+    index = static / "index.html"
+    if not index.exists():
+        pytest.skip("the website isn't built here")
+    page = index.read_text(encoding="utf-8")
+    assert "<style" not in page and " style=" not in page
 
 
 def test_home_screen_manifest_is_served_as_one():
@@ -52,13 +90,18 @@ def test_home_screen_manifest_is_served_as_one():
     assert mimetypes.guess_type("manifest.webmanifest")[0] == "application/manifest+json"
 
 
-def test_no_public_api_docs(client):
-    # With the web app built, unknown paths get its page (200); never the API's description.
+def test_the_open_api_docs_describe_only_the_public_routes(client):
+    # /docs and /openapi.json describe the routes other apps may use (the same
+    # as docs/openapi.json, already public); never the admin ones, and never
+    # FastAPI's own full description with its scripts from elsewhere.
     spec = client.get("/openapi.json")
-    assert spec.status_code in (404, 200)
-    assert '"openapi"' not in spec.text
-    assert client.get("/docs").status_code in (404, 200)  # 200 only as the web app's own page
-    assert "swagger" not in client.get("/docs").text.lower()
+    assert spec.status_code == 200
+    assert not [p for p in spec.json()["paths"] if p.startswith("/api/admin")]
+    page = client.get("/docs").text
+    assert "/api/admin" not in page
+    assert "swagger" not in page.lower() and "<script" not in page
+    assert client.get("/redoc").status_code in (404, 200)  # 200 only as the web app's own page
+    assert "redoc" not in client.get("/redoc").text.lower()
 
 
 # --- changes sent from other sites ---------------------------------------------
@@ -211,3 +254,111 @@ def test_only_root_changes_or_removes_root(app, root, abs_server):
     assert boss.delete("/api/admin/users/u-root").status_code == 403
     r = boss.patch("/api/admin/users/u-guest", json={"can_download": True})
     assert r.status_code == 200
+
+
+# ---------- The release workflow (as in The Vault) ----------
+
+TOP = Path(__file__).resolve().parents[2]
+
+
+def _release() -> str:
+    return (TOP / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+
+
+def test_a_release_tag_makes_the_release_and_moves_tags_after_signing():
+    release = _release()
+    # A hyphen in the tag (v1.0.0-beta.1) makes a pre-release.
+    assert 'case "$version" in *-*) final=false ;; *) final=true ;; esac' in release
+    # Which tags move is decided by scripts/image_tags.py from every version tag.
+    assert "python3 scripts/image_tags.py \"$version\" $(git tag -l 'v*')" in release
+    assert "fetch-depth: 0" in release
+    # Releases queue, so each one sees the tags of the one before it.
+    assert "  group: ${{ github.workflow }}\n  cancel-in-progress: false" in release
+    # Image tags have no "v": the git tag name is used only for the GitHub release.
+    for line in release.splitlines():
+        if "${IMAGE}:" in line or "image }}:" in line:
+            assert "GITHUB_REF_NAME" not in line and "github.ref_name" not in line, line
+    # The other tags move in one step, after the signature, to the signed digest.
+    lines = [line.strip() for line in release.splitlines()]
+    moved = [i for i, line in enumerate(lines) if '--tag "${IMAGE}:${tag}"' in line]
+    assert len(moved) == 1
+    assert lines.index("- name: Sign the image") < lines.index("- name: Move the other tags") < moved[0]
+    assert 'docker buildx imagetools create --tag "${IMAGE}:${tag}" "${IMAGE}@${DIGEST}"' in release
+    assert not any(':latest"' in line for line in lines)
+    # The workflow makes the GitHub release itself, marked to match, after every test.
+    assert "github-release:" in release and "needs: [check, manifest]" in release
+    assert "needs: [check, test]" in release and "uses: ./.github/workflows/test.yml" in release
+    assert "flags=(--latest --prerelease=false)" in release
+    assert "flags=(--prerelease --latest=false)" in release
+    assert "flags=(--latest=false --prerelease=false)" in release
+    assert "--notes-file notes.md" in release and "CHANGELOG.md" in release
+
+
+def _image_tags():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("image_tags", TOP / "scripts" / "image_tags.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.tags
+
+
+@pytest.mark.parametrize(
+    ("version", "released", "expected"),
+    [
+        # The first stable, and the first release of all (the git tag keeps its v).
+        ("1.0.0", ["v0.9.0", "v1.0.0-beta.1", "v1.0.0"], ["1.0.0", "1.0", "1", "latest", "beta"]),
+        ("v0.9.0", ["v0.9.0"], ["0.9.0", "0.9", "0", "latest", "beta"]),
+        # A beta moves only :beta.
+        ("1.1.0-beta.1", ["v0.9.0", "v1.0.0"], ["1.1.0-beta.1", "beta"]),
+        ("1.1.0-beta.10", ["v1.1.0-beta.9", "v1.1.0-beta.2"], ["1.1.0-beta.10", "beta"]),
+        # A stable after its own betas takes :beta back.
+        ("1.1.0", ["v1.0.0", "v1.1.0-beta.1", "v1.1.0-beta.2"], ["1.1.0", "1.1", "1", "latest", "beta"]),
+        # An older fix moves nothing a newer release holds.
+        ("0.9.1", ["v0.9.0", "v1.0.0"], ["0.9.1", "0.9", "0"]),
+        ("1.0.1", ["v1.0.0", "v1.1.0"], ["1.0.1", "1.0"]),
+        ("1.1.1", ["v1.1.0", "v1.2.0-beta.1"], ["1.1.1", "1.1", "1", "latest"]),
+        # An old beta after a newer stable leaves :beta where it is.
+        ("1.0.0-beta.3", ["v1.0.0"], ["1.0.0-beta.3"]),
+        # Tags that aren't versions are ignored.
+        ("1.0.0", ["nightly", "v1.0.0"], ["1.0.0", "1.0", "1", "latest", "beta"]),
+    ],
+)
+def test_which_image_tags_a_release_moves(version, released, expected):
+    assert _image_tags()(version, released) == expected
+
+
+def test_a_release_has_a_parts_list_and_a_signature_from_pinned_tools():
+    release = _release()
+    # The parts list: Docker's scanner, pinned to one exact image by digest.
+    assert re.search(r"sbom: generator=docker/buildkit-syft-scanner:[\d.]+@sha256:[0-9a-f]{64}\n", release)
+    assert "provenance: mode=max" in release
+    # The signature: GitHub's action pinned to a full commit, signing the image's digest.
+    assert re.search(r"uses: actions/attest-build-provenance@[0-9a-f]{40} # v\d", release)
+    assert "subject-digest: ${{ steps.manifest.outputs.digest }}" in release
+    assert "push-to-registry: true" in release
+    assert "id-token: write" in release and "attestations: write" in release
+    # Missing: a full release stops there; a pre-release only warns.
+    assert "continue-on-error: ${{ needs.check.outputs.final != 'true' }}" in release
+    # Both files go on the release when they can be read.
+    assert "{{ json .SBOM }}" in release and "{{ json .Provenance }}" in release
+    assert (
+        'for f in "bookend-${VERSION}-provenance.json" "bookend-${VERSION}-amd64.spdx.json"'
+        ' "bookend-${VERSION}-arm64.spdx.json"; do' in release
+    )
+    # Each parts list is one platform's own SPDX document.
+    assert "'.[$p].SPDX | select(.spdxVersion != null)'" in release
+    # Every other action is GitHub's or Docker's own, or Bookend's own test workflow.
+    for used in re.findall(r"uses: (\S+)", release):
+        assert used.split("/")[0] in {"actions", "docker", "."}, used
+
+
+def test_tests_and_releases_run_on_the_same_runner_and_node():
+    # A release must never meet a machine the tests didn't: one runner and one exact Node
+    # everywhere, apart from test.yml's frontend-newest job, which runs on the newest runner
+    # and Node 26 on purpose, so a newer machine shows up there first.
+    flows = TOP / ".github" / "workflows"
+    runners, nodes = set(), set()
+    for name in ("test.yml", "release.yml"):
+        text = (flows / name).read_text(encoding="utf-8")
+        if name == "test.yml":

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../api.js';
+import { t, tp } from '../i18n.js';
 import { BookGrid, Cover, cardPath } from '../components/BookCard.jsx';
+import { Loading, Problem } from '../components/States.jsx';
+import ConfirmDialog from '../components/Confirm.jsx';
 
 function source(item) {
   return item.source || 'abs';
@@ -63,49 +66,45 @@ function Editor({ kind, data, onChanged, onDeleted }) {
   };
 
   return (
-    <section className="card space-y-4" aria-label="Change this collection">
+    <section className="card space-y-4" aria-label={t('Change this collection')}>
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={save} noValidate>
         <label className="space-y-1 text-sm">
-          <span className="block text-zinc-400">Name</span>
+          <span className="block text-zinc-400">{t('Name')}</span>
           <input className="field" maxLength={100} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         </label>
         <label className="space-y-1 text-sm sm:col-span-2">
-          <span className="block text-zinc-400">About it (optional)</span>
+          <span className="block text-zinc-400">{t('About it (optional)')}</span>
           <textarea className="field min-h-16" maxLength={2000} value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })} />
         </label>
         <div className="sm:col-span-2">
-          <button className="btn" disabled={busy || !form.name.trim()}>Save</button>
+          <button className="btn" disabled={busy || !form.name.trim()}>{t('Save')}</button>
         </div>
       </form>
       {data.items.length > 0 && (
-        <ol className="space-y-1" aria-label="Books in order">
+        <ol className="space-y-1" aria-label={t('Books in order')}>
           {data.items.map((b, n) => (
             <li key={`${source(b)}-${b.id}`} className="flex items-center gap-3">
               <span className="w-6 shrink-0 text-right text-xs text-zinc-500">{n + 1}</span>
               <div className="w-10 shrink-0"><Cover src={b.cover} title="" width={100} /></div>
               <Link className="min-w-0 flex-1 truncate text-sm hover:text-sky-400" to={cardPath(b)}>{b.title}</Link>
               <button type="button" className="btn-quiet px-2" disabled={busy || n === 0} onClick={() => move(n, -1)}
-                aria-label={`Move ${b.title} up`}>↑</button>
+                aria-label={t('Move {title} up', { title: b.title })}>↑</button>
               <button type="button" className="btn-quiet px-2" disabled={busy || n === data.items.length - 1}
-                onClick={() => move(n, 1)} aria-label={`Move ${b.title} down`}>↓</button>
+                onClick={() => move(n, 1)} aria-label={t('Move {title} down', { title: b.title })}>↓</button>
               <button type="button" className="btn-quiet px-2" disabled={busy} onClick={() => remove(b)}
-                aria-label={`Take ${b.title} out`}>Take out</button>
+                aria-label={t('Take {title} out', { title: b.title })}>{t('Take out')}</button>
             </li>
           ))}
         </ol>
       )}
       <div className="flex flex-wrap items-center gap-2 border-t border-zinc-800 pt-3">
-        {!sure ? (
-          <button type="button" className="btn-quiet" onClick={() => setSure(true)}>Delete this collection</button>
-        ) : (
-          <>
-            <span className="text-sm">
-              {kind === 'shared' ? 'Delete it for everyone? The books stay in the library.' : 'Delete it? The books stay in the library.'}
-            </span>
-            <button type="button" className="btn" disabled={busy} onClick={drop}>Yes, delete</button>
-            <button type="button" className="btn-quiet" onClick={() => setSure(false)}>No</button>
-          </>
+        <button type="button" className="btn-quiet" onClick={() => setSure(true)}>{t('Delete this collection')}</button>
+        {sure && (
+          <ConfirmDialog title={t('Delete this collection?')} action={t('Delete')} busy={busy}
+            onConfirm={() => drop().finally(() => setSure(false))} onCancel={() => setSure(false)}>
+            {kind === 'shared' ? t('It goes for everyone. The books stay in the library.') : t('The books stay in the library.')}
+          </ConfirmDialog>
         )}
       </div>
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
@@ -142,31 +141,31 @@ function CollectionView({ kind, id, user }) {
     load();
   }, [load]);
 
-  if (error) return <p role="alert" className="text-sm text-red-400">{error}</p>;
-  if (!data) return <p className="text-sm text-zinc-400">Loading…</p>;
+  if (error) return <Problem error={error} />;
+  if (!data) return <Loading shape="books" />;
   const canEdit = kind === 'mine' || (kind === 'shared' && user && user.is_admin && !data.rule);
   return (
     <div className="space-y-4">
-      <p className="text-sm"><Link className="text-zinc-400 hover:text-sky-400" to="/collections">Collections</Link></p>
+      <p className="text-sm"><Link className="text-zinc-400 hover:text-sky-400" to="/collections">{t('Collections')}</Link></p>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1">
-          <h2 className="text-xl font-semibold">{data.name}</h2>
+          <h1 className="text-xl font-semibold">{data.name}</h1>
           <p className="text-sm text-zinc-400">
-            {data.items.length} {data.items.length === 1 ? 'book' : 'books'}
-            {kind === 'mine' && ' · Only you see this'}
-            {data.rule ? ' · Automatic: it keeps itself up to date' : ''}
+            {tp(data.items.length, '{n} book', '{n} books')}
+            {kind === 'mine' && ` · ${t('Only you see this')}`}
+            {data.rule ? ` · ${t('Automatic: it keeps itself up to date')}` : ''}
           </p>
         </div>
         {canEdit && (
           <button className="btn-quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>
-            {editing ? 'Done' : 'Change'}
+            {editing ? t('Done') : t('Change')}
           </button>
         )}
-        {data.rule && user && user.is_admin && <Link className="btn-quiet" to="/collections/automatic">Change the rule</Link>}
+        {data.rule && user && user.is_admin && <Link className="btn-quiet" to="/collections/automatic">{t('Change the rule')}</Link>}
         {(kind === 'shared' || kind === 'mine') && (
           <div className="flex flex-wrap gap-2">
-            <Link className="btn-quiet" to={`/cover/${kind}/${id}`}>Choose a picture</Link>
-            {data.items.length > 1 && <Link className="btn-quiet" to={`/cover-set/collections/${kind}/${id}`}>Use a cover set</Link>}
+            <Link className="btn-quiet" to={`/cover/${kind}/${id}`}>{t('Choose a picture')}</Link>
+            {data.items.length > 1 && <Link className="btn-quiet" to={`/cover-set/collections/${kind}/${id}`}>{t('Use a cover set')}</Link>}
           </div>
         )}
       </div>
@@ -175,7 +174,7 @@ function CollectionView({ kind, id, user }) {
         <Editor kind={kind} data={data} onChanged={load} onDeleted={() => navigate('/collections')} />
       )}
       {data.items.length === 0 ? (
-        <p className="text-sm text-zinc-400">No books in it yet. Add them from a book’s page: Add to a collection.</p>
+        <p className="text-sm text-zinc-400">{t('No books in it yet. Add them from a book’s page: Add to a collection.')}</p>
       ) : (
         <BookGrid books={data.items} />
       )}

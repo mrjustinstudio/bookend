@@ -213,9 +213,12 @@ def test_books_kindle_can_not_take(app, abs_server, root, ready):
 def test_nothing_goes_until_it_is_set_up(root, mail):
     r = root.post(f"/api/items/{RAMA}/send-to-kindle")
     assert r.status_code == 409 and "isn't set up" in r.json()["detail"]
+    assert "x-bookend-problem" not in r.headers
     root.put("/api/admin/mail", json=GMAIL)
     r = root.post(f"/api/items/{RAMA}/send-to-kindle")
     assert r.status_code == 409 and "My account" in r.json()["detail"]
+    # The apps show their My account link on this code, in any language.
+    assert r.headers["x-bookend-problem"] == "kindle-address"
     assert mail.sent == []
 
 

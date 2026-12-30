@@ -27,6 +27,7 @@ from .config import settings
 from .db import get_session
 from .models import Account, SignIn
 from .services import pictures
+from .words import tr
 
 COOKIE = "bookend_session"
 # Don't write "last used" to the database on every request.
@@ -113,7 +114,7 @@ def recheck(request: Request, db: Session, row: SignIn, *, within: float, strict
     last = checks.get(row.id)
     if last is not None and now - last < within:
         return
-    signed_out = HTTPException(status_code=401, detail="Your sign-in has ended. Please sign in again.")
+    signed_out = HTTPException(status_code=401, detail=tr("Your sign-in has ended. Please sign in again."))
     transport = request.app.state.abs_transport
     try:
         user = signin.call_abs(db, row, lambda abs_: abs_.me(), ip=client_ip(request), transport=transport)
@@ -123,7 +124,8 @@ def recheck(request: Request, db: Session, row: SignIn, *, within: float, strict
     except AbsError:
         if strict:
             raise HTTPException(
-                status_code=503, detail="Can't reach Audiobookshelf to check your account. Try again soon."
+                status_code=503,
+                detail=tr("Can't reach Audiobookshelf to check your account. Try again soon."),
             ) from None
         return
     account = row.account
@@ -141,7 +143,7 @@ def recheck(request: Request, db: Session, row: SignIn, *, within: float, strict
 def current_sign_in(request: Request, db: Session = Depends(get_session)) -> SignIn:
     row = sign_in_from_request(request, db)
     if row is None:
-        raise HTTPException(status_code=401, detail="Please sign in.")
+        raise HTTPException(status_code=401, detail=tr("Please sign in."))
     recheck(request, db, row, within=RECHECK_SECONDS, strict=False)
     # The covers this person chose, for main.PersonalCovers to show.
     request.state.chosen_pictures = pictures.mine(db, row.account_id)
@@ -157,5 +159,5 @@ def require_admin(
 ) -> Account:
     recheck(request, db, row, within=ADMIN_RECHECK_SECONDS, strict=True)
     if not row.account.is_admin:
-        raise HTTPException(status_code=403, detail="Only admins can do that.")
+        raise HTTPException(status_code=403, detail=tr("Only admins can do that."))
     return row.account

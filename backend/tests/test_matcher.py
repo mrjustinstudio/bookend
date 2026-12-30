@@ -128,7 +128,7 @@ def connect_key(c, abs_server) -> None:
 
 def test_without_the_admin_key_it_waits(running, abs_server):
     page = wait_for(lambda: (p := state(running))["status"]["connection"]["state"] == "off" and p)
-    assert "Settings, under Connections" in page["status"]["connection"]["detail"]
+    assert "under Admin, Connections" in page["status"]["connection"]["detail"]
     assert abs_server.live.connections == []
     assert running.post("/api/admin/matching/run").status_code == 409
 

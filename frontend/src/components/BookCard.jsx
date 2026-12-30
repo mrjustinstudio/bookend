@@ -1,17 +1,19 @@
 import { Link } from 'react-router';
 import { progressFraction, withWidth } from '../format.js';
 import { AudiobookIcon, ComicIcon, EbookIcon, MagazineIcon } from './icons.jsx';
+import { N, t } from '../i18n.js';
 
 // The kinds a book can be in the library as, in the order the All tab shows them.
 export const FORMATS = {
-  audiobook: { label: 'Audiobook', Icon: AudiobookIcon },
-  ebook: { label: 'Ebook', Icon: EbookIcon },
-  comic: { label: 'Comic', Icon: ComicIcon },
-  magazine: { label: 'Magazine', Icon: MagazineIcon },
+  audiobook: { label: N('Audiobook'), Icon: AudiobookIcon },
+  ebook: { label: N('Ebook'), Icon: EbookIcon },
+  comic: { label: N('Comic'), Icon: ComicIcon },
+  magazine: { label: N('Magazine'), Icon: MagazineIcon },
 };
 
+// Their names, translated.
 export function formatLabels(formats) {
-  return (formats || []).filter((f) => FORMATS[f]).map((f) => FORMATS[f].label);
+  return (formats || []).filter((f) => FORMATS[f]).map((f) => t(FORMATS[f].label));
 }
 
 // Small icons on a card's cover: which kinds the library has this book as.

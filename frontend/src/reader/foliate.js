@@ -1,6 +1,10 @@
 // The ebook reader engine is foliate-js (MIT), served from /foliate/ as
 // plain files: it's loaded only when someone opens a book.
-export const FOLIATE_URL = '/foliate/view.js';
+
+import { withBase } from '../base.js';
+import { N, labels } from '../i18n.js';
+
+export const FOLIATE_URL = withBase('/foliate/view.js');
 
 export async function loadFoliate() {
   await import(/* @vite-ignore */ FOLIATE_URL);
@@ -14,18 +18,19 @@ const FONTS = {
 };
 
 // How each reading theme colours the page. Books get these; comics get the
-// background around the page (their art keeps its own colours).
+// background around the page (their art keeps its own colours). Each label
+// comes out translated when read.
 export const THEMES = {
-  light: { label: 'Light', bg: '#ffffff', fg: '#1a1a1a', link: '#1d4ed8', dark: false },
-  sepia: { label: 'Sepia', bg: '#f4ecd8', fg: '#5b4636', link: '#8a4b0f', dark: false },
-  dark: { label: 'Dark', bg: '#121212', fg: '#dddddd', link: '#7cc4ff', dark: true },
+  light: labels({ label: N('Light'), bg: '#ffffff', fg: '#1a1a1a', link: '#1d4ed8', dark: false }),
+  sepia: labels({ label: N('Sepia'), bg: '#f4ecd8', fg: '#5b4636', link: '#8a4b0f', dark: false }),
+  dark: labels({ label: N('Dark'), bg: '#121212', fg: '#dddddd', link: '#7cc4ff', dark: true }),
   // True black: OLED screens leave those pixels off.
-  black: { label: 'Black', bg: '#000000', fg: '#c8c8c8', link: '#7cc4ff', dark: true },
+  black: labels({ label: N('Black'), bg: '#000000', fg: '#c8c8c8', link: '#7cc4ff', dark: true }),
   // Pure black on white with nothing that moves, for e-ink screens (and
   // anyone who wants the most contrast).
-  eink: { label: 'E-Ink', bg: '#ffffff', fg: '#000000', link: '#000000', dark: false, still: true },
+  eink: labels({ label: N('E-Ink'), bg: '#ffffff', fg: '#000000', link: '#000000', dark: false, still: true }),
   // Amber on black: almost no blue light, for reading in bed.
-  night: { label: 'Night', bg: '#000000', fg: '#e0a04a', link: '#f2bd73', dark: true },
+  night: labels({ label: N('Night'), bg: '#000000', fg: '#e0a04a', link: '#f2bd73', dark: true }),
 };
 export const THEME_NAMES = Object.keys(THEMES);
 

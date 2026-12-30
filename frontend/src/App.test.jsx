@@ -111,15 +111,49 @@ describe('App', () => {
         audiobookshelf: { reachable: false, version: null, error: "Can't reach Audiobookshelf at http://x." },
       },
     });
+    // The old Settings > About address opens My account's About.
     renderApp('/settings/about');
-    expect(await screen.findByRole('alert')).toHaveTextContent("Can't reach Audiobookshelf");
+    const about = await screen.findByRole('region', { name: 'About' });
+    await waitFor(() => expect(within(about).getByLabelText('About')).toHaveTextContent('AudiobookshelfNot reachable'));
+    expect(within(about).getByLabelText('About')).toHaveTextContent('Version0.1.0');
+    expect(within(about).getByRole('link', { name: /Install, connect apps/ })).toHaveAttribute('href', 'https://wiki.mrjustin.studio/bookend');
+    expect(within(about).getByRole('link', { name: /Report a bug/ })).toHaveAttribute('href', 'https://github.com/mrjustinstudio/bookend/issues');
+    // System > Status is for admins, so it isn't offered here.
+    expect(within(about).queryByRole('link', { name: 'System, Status' })).not.toBeInTheDocument();
   });
 
-  it('hides admin pages from everyone else', async () => {
+  it('tells everyone else an admin page is for admins, and keeps it out of the menu', async () => {
     mockFetch({ 'GET /api/auth/status': { user: kid }, 'GET /api/system/status': connected });
     renderApp('/logs');
-    expect(await screen.findByText('Hi, kid')).toBeInTheDocument();
-    expect(screen.queryByText('Logs')).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only admins can open Logs');
+    expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument();
+  });
+
+  it('says why a kind is missing: not set up, or not turned on', async () => {
+    const admin = { ...kid, is_admin: true, kinds: ['audiobooks'], server_kinds: ['audiobooks', 'ebooks', 'podcasts'] };
+    mockFetch({ 'GET /api/auth/status': { user: admin } });
+    const { unmount } = renderApp('/comics');
+    expect(await screen.findByRole('note')).toHaveTextContent('Comics need Kavita');
+    expect(screen.getByRole('link', { name: 'Connect Kavita' })).toHaveAttribute('href', '/connections');
+    unmount();
+    mockFetch({ 'GET /api/auth/status': { user: { ...kid, kinds: ['audiobooks'], server_kinds: ['audiobooks', 'music'] } } });
+    renderApp('/music');
+    expect(await screen.findByRole('alert')).toHaveTextContent("Music isn't turned on for you");
+  });
+
+  it('shows a page for an address that is not one', async () => {
+    mockFetch({ 'GET /api/auth/status': { user: kid } });
+    renderApp('/no-such-place');
+    expect(await screen.findByRole('alert')).toHaveTextContent("There's no page here");
+  });
+
+  it('shows a Kids label on a kid profile', async () => {
+    mockFetch({ 'GET /api/auth/status': { user: { ...kid, max_rating: 'kids' } } });
+    renderApp('/');
+    // (The account badge is in both the wide and the phone top bars.)
+    expect((await screen.findAllByRole('button', { name: 'Account: kid (Kids profile)' }))[0]).toBeInTheDocument();
+    expect(screen.getAllByText('Kids')[0]).toBeInTheDocument();
   });
 
   it('changes the password and says how many devices were signed out', async () => {
@@ -146,7 +180,7 @@ describe('App', () => {
     await user.type(screen.getByLabelText('New password'), 'new password 1');
     await user.type(screen.getByLabelText('New password again'), 'new password 2');
     await user.click(screen.getByRole('button', { name: 'Change password' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent("don't match");
+    expect(await screen.findByText(/don't match/)).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([u]) => u === '/api/auth/password')).toBe(false);
   });
 
@@ -172,12 +206,12 @@ describe('App', () => {
     const [badge] = await screen.findAllByRole('button', { name: /^Account: / });
     expect(badge).toHaveTextContent(/^[A-Z?]$/);
     await user.click(badge);
-    const menu = screen.getByRole('group', { name: 'Account' });
+    const menu = screen.getByRole('menu', { name: 'Account' });
     for (const words of ['My account', 'Your devices', 'Link a TV']) {
-      expect(within(menu).getByRole('link', { name: words })).toBeInTheDocument();
+      expect(within(menu).getByRole('menuitem', { name: words })).toBeInTheDocument();
     }
-    expect(within(menu).getByRole('link', { name: 'Your devices' })).toHaveAttribute('href', '/account#devices');
-    await user.click(within(menu).getByRole('button', { name: 'Sign out' }));
+    expect(within(menu).getByRole('menuitem', { name: 'Your devices' })).toHaveAttribute('href', '/account#devices');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument());
   });
 });
@@ -185,7 +219,7 @@ describe('App', () => {
 describe('api', () => {
   it('turns server errors into readable messages', async () => {
     mockFetch({ 'GET /api/x': () => reply(403, { detail: 'Only admins can do that.' }) });
-    await expect(api('/x')).rejects.toEqual(new ApiError(403, 'Only admins can do that.'));
+    await expect(api('/x')).rejects.toEqual(new ApiError(403, 'Only admins can do that.', '/x'));
     mockFetch({ 'GET /api/y': () => reply(422, { detail: [{ msg: 'bad' }] }) });
     await expect(api('/y')).rejects.toThrow('Please check what you typed.');
   });
@@ -205,20 +239,20 @@ describe('the sidebar and Settings', () => {
     renderApp('/');
     const library = await screen.findByRole('group', { name: 'Library' });
     expect(within(library).getAllByRole('link').map((a) => a.textContent)).toEqual(['Home', 'Library', 'Collections', 'Search']);
-    const tools = sidebar().getByRole('group', { name: 'Tools' });
-    expect(within(tools).getAllByRole('link').map((a) => a.textContent.trim())).toEqual(['Matching', 'Chapters', 'Reports', 'Logs']);
-    // Users and Connections moved into Settings.
-    expect(sidebar().queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
-    expect(sidebar().queryByRole('link', { name: 'Connections' })).not.toBeInTheDocument();
+    const tools = sidebar().getByRole('group', { name: 'Admin' });
+    expect(within(tools).getAllByRole('link').map((a) => a.textContent.trim())).toEqual(
+      ['Users', 'Connections', 'Backups', 'Matching', 'Chapters', 'Problems', 'Ratings', 'Logs', 'System']);
+    expect(within(tools).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users');
+    expect(within(tools).getByRole('link', { name: 'Backups' })).toHaveAttribute('href', '/backups');
     expect(sidebar().getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
   });
 
-  it('shows no Tools section to everyone else', async () => {
+  it('shows no Admin section to everyone else', async () => {
     mockFetch({ 'GET /api/auth/status': { user: { ...kid, sees_comics: true } } });
     renderApp('/');
     const library = await screen.findByRole('group', { name: 'Library' });
     expect(within(library).getByRole('link', { name: 'Comics' })).toHaveAttribute('href', '/comics');
-    expect(sidebar().queryByRole('group', { name: 'Tools' })).not.toBeInTheDocument();
+    expect(sidebar().queryByRole('group', { name: 'Admin' })).not.toBeInTheDocument();
     expect(sidebar().queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument();
   });
 
@@ -226,7 +260,7 @@ describe('the sidebar and Settings', () => {
     mockFetch({ 'GET /api/auth/status': { user: kid }, ...settingsRoutes });
     renderApp('/settings');
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
-    expect(tabs().getAllByRole('link').map((a) => a.textContent)).toEqual(['Player', 'Reading', 'About']);
+    expect(tabs().getAllByRole('link').map((a) => a.textContent)).toEqual(['Player', 'Reading', 'Appearance']);
     await waitFor(() => expect(tabs().getByRole('link', { name: 'Player' })).toHaveAttribute('aria-current', 'page'));
     expect(tabs().getByRole('link', { name: 'Reading' })).toHaveAttribute('href', '/settings/reading');
     expect(await screen.findByRole('button', { name: 'Edit Buttons' })).toBeInTheDocument();
@@ -234,44 +268,121 @@ describe('the sidebar and Settings', () => {
     expect(screen.getByRole('combobox', { name: 'Settings section' })).toHaveValue('player');
     // The website's version sits under every section's cards.
     expect(within(screen.getByRole('main')).getByText(/^Bookend \d+\.\d+\.\d+/)).toBeInTheDocument();
-    await userEvent.setup().click(tabs().getByRole('link', { name: 'About' }));
-    expect(tabs().getByRole('link', { name: 'About' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('combobox', { name: 'Settings section' })).toHaveValue('about');
-    const server = await screen.findByLabelText('Server, saved');
-    expect(server).toHaveTextContent('0.1.0');
-    expect(server).toHaveTextContent('Version 2.38.0');
-    expect(screen.getByText('Connected')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Install, connect apps/ })).toHaveAttribute('href', 'https://wiki.mrjustin.studio/bookend');
-    expect(screen.getByRole('link', { name: /Report a bug/ })).toHaveAttribute('href', 'https://github.com/mrjustinstudio/bookend/issues');
   });
 
-  it('gives admins the Users and Connections tabs', async () => {
+  it('shows admins every server Bookend uses on System > Status, and what is wrong', async () => {
+    mockFetch({
+      'GET /api/auth/status': { user: admin },
+      ...settingsRoutes,
+      'GET /api/system/status': {
+        ...connected,
+        ok: false,
+        database: { reachable: true, size: 2_400_000, schema_version: 1 },
+        kavita: { set_up: true, reachable: false, detail: 'Can’t reach Kavita.' },
+        bindarr: { set_up: false, reachable: null, detail: 'Not set up.' },
+        navidrome: { set_up: true, reachable: true, detail: 'Navidrome 0.66.0' },
+        google_books: { set_up: true, ok: false, checked_at: 1767000000, detail: 'Google turned this key down.' },
+        mail: { set_up: true },
+        backups: { last: null, count: 0, daily: true, keep: 7 },
+        server: {
+          runtime: 'Python 3.13.1 on Linux', data_folder: '/data', log_folder: '/data/logs',
+          disk: { free: 50_000_000_000, total: 100_000_000_000 },
+        },
+        updates: {
+          enabled: true, running: '0.9.0', latest: '1.0.0', newer: true,
+          url: 'https://github.com/mrjustinstudio/bookend/releases/tag/v1.0.0',
+          releases_url: 'https://github.com/mrjustinstudio/bookend/releases',
+        },
+      },
+    });
+    renderApp('/system');
+    const health = await screen.findByLabelText('Health, checked');
+    expect(screen.getByRole('navigation', { name: 'System pages' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Status' })).toHaveAttribute('aria-current', 'page');
+    expect(health).toHaveTextContent('DatabaseWorking');
+    expect(health).toHaveTextContent('AudiobookshelfVersion 2.38.0');
+    expect(health).toHaveTextContent('KavitaNot reachable');
+    expect(health).toHaveTextContent('BindarrNot set up');
+    expect(health).toHaveTextContent('NavidromeConnected');
+    expect(health).toHaveTextContent('Google BooksKey not working');
+    expect(health).toHaveTextContent('MailSet up');
+    expect(screen.getByText('Needs a look')).toBeInTheDocument();
+    const alerts = screen.getAllByRole('alert').map((a) => a.textContent);
+    expect(alerts).toEqual(['Kavita: Can’t reach Kavita.', 'Google Books: Google turned this key down.']);
+    expect(screen.getByRole('link', { name: 'Check the connections' })).toHaveAttribute('href', '/connections');
+    const about = screen.getByLabelText('About, saved');
+    expect(about).toHaveTextContent('Version0.1.0');
+    expect(about).toHaveTextContent('DatabaseVersion 1, 2.4 MB');
+    expect(within(about).getByRole('link', { name: 'None yet' })).toHaveAttribute('href', '/backups');
+    // What's new opens System > Updates inside the app (DESIGN-RULES A7.3).
+    expect(within(about).getByRole('link', { name: /Bookend 1.0.0 is out/ })).toHaveAttribute('href', '/system/updates');
+    expect(about).toHaveTextContent('Runs onPython 3.13.1 on Linux');
+    expect(about).toHaveTextContent('Data folder/data');
+    expect(about).toHaveTextContent('Log files/data/logs');
+    expect(screen.getByLabelText('Disk space, checked')).toHaveTextContent('Free50.0 GB of 100 GB');
+    expect(screen.queryByText('Nearly full')).not.toBeInTheDocument();
+    // The sidebar's System opens here.
+    expect(screen.getByRole('link', { name: /^System/ })).toHaveAttribute('href', '/system');
+  });
+
+  it('warns when the disk is nearly full, and says 0 bytes when it is full', async () => {
+    mockFetch({
+      'GET /api/auth/status': { user: admin },
+      'GET /api/system/status': {
+        ...connected, ok: true, database: { reachable: true, size: 0, schema_version: 5 },
+        kavita: { set_up: false }, bindarr: { set_up: false },
+        server: { runtime: 'Python 3.13.1 on Linux', data_folder: '/data', log_folder: null, disk: { free: 0, total: 100_000_000_000 } },
+      },
+    });
+    renderApp('/system/status');
+    expect(await screen.findByLabelText('Disk space, checked')).toHaveTextContent('Free0 bytes of 100 GB');
+    expect(screen.getByText('Nearly full')).toBeInTheDocument();
+    expect(screen.getByLabelText('About, saved')).toHaveTextContent('DatabaseVersion 5, 0 bytes');
+    expect(screen.getByLabelText('About, saved')).not.toHaveTextContent('Log files');
+  });
+
+  it('leaves Appearance out inside the phone app, which has its own', async () => {
+    window.sessionStorage.setItem('bookend.inApp', '1');
+    try {
+      mockFetch({ 'GET /api/auth/status': { user: kid }, ...settingsRoutes });
+      renderApp('/settings/player');
+      expect(await screen.findByRole('navigation', { name: 'Settings sections' })).toBeInTheDocument();
+      expect(tabs().getAllByRole('link').map((a) => a.textContent)).toEqual(['Player', 'Reading']);
+    } finally {
+      window.sessionStorage.clear();
+    }
+  });
+
+  it('keeps Settings to each person’s own choices, for admins too', async () => {
     mockFetch({ 'GET /api/auth/status': { user: admin }, ...settingsRoutes });
-    renderApp('/settings/connections');
+    renderApp('/settings/player');
     expect(await screen.findByRole('navigation', { name: 'Settings sections' })).toBeInTheDocument();
-    expect(tabs().getAllByRole('link').map((a) => a.textContent)).toEqual(['Player', 'Reading', 'Users', 'Connections', 'About']);
-    expect(tabs().getByRole('link', { name: 'Connections' })).toHaveAttribute('aria-current', 'page');
+    expect(tabs().getAllByRole('link').map((a) => a.textContent)).toEqual(['Player', 'Reading', 'Appearance']);
     const menu = screen.getByRole('combobox', { name: 'Settings section' });
-    expect([...menu.options].map((o) => o.textContent)).toEqual(['Player', 'Reading', 'Users', 'Connections', 'About']);
-    await userEvent.setup().selectOptions(menu, 'users');
-    await waitFor(() => expect(tabs().getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page'));
+    expect([...menu.options].map((o) => o.textContent)).toEqual(['Player', 'Reading', 'Appearance']);
   });
 
-  it('sends everyone else from an admin tab to the Player tab', async () => {
+  it('tells everyone else an Admin page is for admins', async () => {
     mockFetch({ 'GET /api/auth/status': { user: kid }, ...settingsRoutes });
-    renderApp('/settings/users');
-    expect(await screen.findByRole('navigation', { name: 'Settings sections' })).toBeInTheDocument();
-    await waitFor(() => expect(tabs().getByRole('link', { name: 'Player' })).toHaveAttribute('aria-current', 'page'));
-    expect(tabs().queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
+    renderApp('/users');
+    expect(await screen.findByText('Only admins can open Users')).toBeInTheDocument();
   });
 
   it.each([
-    ['/users', 'Users'],
-    ['/connections', 'Connections'],
-  ])('still opens the old address %s, now in Settings', async (path, tab) => {
-    mockFetch({ 'GET /api/auth/status': { user: admin }, ...settingsRoutes });
+    ['/settings/users', 'Users', '/users'],
+    ['/settings/connections', 'Connections', '/connections'],
+    ['/settings/backups', 'Backups', '/backups'],
+  ])('still opens the old address %s, now under Admin', async (path, title, now) => {
+    mockFetch({
+      'GET /api/auth/status': { user: admin }, ...settingsRoutes,
+      'GET /api/admin/backups': { backups: [], settings: { daily: true, keep: 7 }, keep_most: 30, warning: '' },
+      'GET /api/admin/updates': { enabled: false, running: '0.9.0', releases_url: '' },
+    });
     renderApp(path);
-    expect(await screen.findByRole('navigation', { name: 'Settings sections' })).toBeInTheDocument();
-    await waitFor(() => expect(tabs().getByRole('link', { name: tab })).toHaveAttribute('aria-current', 'page'));
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+    const admin_ = within(sidebar().getByRole('group', { name: 'Admin' }));
+    await waitFor(() => expect(admin_.getByRole('link', { name: title })).toHaveAttribute('href', now));
+    expect(admin_.getByRole('link', { name: title })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('navigation', { name: 'Settings sections' })).not.toBeInTheDocument();
   });
 });

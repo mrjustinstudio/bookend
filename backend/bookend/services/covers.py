@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from ..words import tr
 from .versions import TimedCache
 
 # What the cover search can ask (Audiobookshelf's names); "best" is Google,
@@ -71,7 +72,7 @@ def _public(host: str) -> bool:
 def _check(request: httpx.Request) -> None:
     url = request.url
     if url.scheme not in ("http", "https") or not url.host or not _public(url.host):
-        raise PictureError("That picture isn't on a public website.", 400)
+        raise PictureError(tr("That picture isn't on a public website."), 400)
 
 
 def fetch(url: str, *, transport: httpx.BaseTransport | None = None) -> tuple[bytes, str]:
@@ -79,7 +80,7 @@ def fetch(url: str, *, transport: httpx.BaseTransport | None = None) -> tuple[by
     and only real pictures (checked by their first bytes)."""
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https"):
-        raise PictureError("That picture isn't on a public website.", 400)
+        raise PictureError(tr("That picture isn't on a public website."), 400)
     hooks = {"request": [_check]} if transport is None else {}
     try:
         with (
@@ -94,19 +95,19 @@ def fetch(url: str, *, transport: httpx.BaseTransport | None = None) -> tuple[by
             http.stream("GET", url) as r,
         ):
             if r.status_code >= 400:
-                raise PictureError(f"The picture's website answered {r.status_code}.")
+                raise PictureError(tr("The picture's website answered {status}.", status=r.status_code))
             chunks, size = [], 0
             for chunk in r.iter_bytes():
                 size += len(chunk)
                 if size > MAX_PICTURE:
-                    raise PictureError("That picture is bigger than 10 MB.", 413)
+                    raise PictureError(tr("That picture is bigger than 10 MB."), 413)
                 chunks.append(chunk)
     except httpx.HTTPError as e:
-        raise PictureError("Couldn't get that picture.") from e
+        raise PictureError(tr("Couldn't get that picture.")) from e
     content = b"".join(chunks)
     kind = picture_kind(content)
     if kind is None:
-        raise PictureError("That isn't a picture Bookend can show (JPEG, PNG, WebP or GIF).", 415)
+        raise PictureError(tr("That isn't a picture Bookend can show (JPEG, PNG, WebP or GIF)."), 415)
     return content, kind
 
 

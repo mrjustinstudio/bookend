@@ -42,6 +42,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import MatchBook, MatchChange, Setting
+from ..words import keep, tr
 from . import chapters
 from .abs import AbsAuthError, AbsClient, AbsError
 from .library import cover_url, libraries
@@ -81,23 +82,27 @@ AUTO, CHAPTERS, LEVEL = "match.auto", "match.chapters", "match.threshold"
 LAST_ADDED, BACKFILL = "match.last_added", "match.backfill"
 
 FIELD_NAMES = {
-    "asin": "ASIN",
-    "title": "title",
-    "subtitle": "subtitle",
-    "authors": "author",
-    "narrators": "narrators",
-    "series": "series",
-    "description": "description",
-    "publisher": "publisher",
-    "publishedYear": "year",
-    "language": "language",
-    "genres": "genres",
-    "tags": "tags",
-    "isbn": "ISBN",
-    "explicit": "explicit",
-    "abridged": "abridged",
-    "cover": "cover",
+    "asin": keep("ASIN"),
+    "title": keep("title"),
+    "subtitle": keep("subtitle"),
+    "authors": keep("author"),
+    "narrators": keep("narrators"),
+    "series": keep("series"),
+    "description": keep("description"),
+    "publisher": keep("publisher"),
+    "publishedYear": keep("year"),
+    "language": keep("language"),
+    "genres": keep("genres"),
+    "tags": keep("tags"),
+    "isbn": keep("ISBN"),
+    "explicit": keep("explicit"),
+    "abridged": keep("abridged"),
+    "cover": keep("cover"),
 }
+
+
+# A book that went to "Needs a look", and why.
+LOOK = keep("{reason} It's on the Matching page under Needs a look.")
 
 
 class MatchProblem(Exception):
@@ -111,8 +116,8 @@ class MatchProblem(Exception):
 class AudibleDown(MatchProblem):
     """Audible (or ABS on its way there) didn't answer: try again later."""
 
-    def __init__(self, message: str = "Audible didn't answer."):
-        super().__init__(message, 502)
+    def __init__(self, message: str | None = None):
+        super().__init__(message or tr("Audible didn't answer."), 502)
 
 
 class NotAllowed(MatchProblem):
@@ -121,8 +126,10 @@ class NotAllowed(MatchProblem):
     def __init__(self, message: str | None = None):
         super().__init__(
             message
-            or "Audiobookshelf won't let this account change books. In Audiobookshelf, turn on "
-            "“Can Update” for it (Settings, then Users).",
+            or tr(
+                "Audiobookshelf won't let this account change books. In Audiobookshelf, turn on "
+                "“Can Update” for it (Settings, then Users)."
+            ),
             403,
         )
 
@@ -436,22 +443,27 @@ def same_recording(a: dict, b: dict) -> bool:
 def pick(results: list[dict], threshold: int) -> tuple[dict | None, str]:
     """The result to use without asking, or None and why not."""
     if not results:
-        return None, "Audible found nothing for this title and author."
+        return None, tr("Audible found nothing for this title and author.")
     best = results[0]
     if best["known"] < MIN_KNOWN:
         return (
             None,
-            "There's too little to compare (no author or length), so it wasn't matched automatically.",
+            tr("There's too little to compare (no author or length), so it wasn't matched automatically."),
         )
     if best["score"] < threshold:
-        return None, f"Audible's closest is {best['score']} out of 100; automatic matching needs {threshold}."
+        return None, tr(
+            "Audible's closest is {score} out of 100; automatic matching needs {threshold}.",
+            score=best["score"],
+            threshold=threshold,
+        )
     for other in results[1:]:
         if best["score"] - other["score"] >= GAP:
             break
         if not same_recording(best, other):
-            return None, (
-                f"Two Audible books score close ({best['score']} and {other['score']}), "
-                "so it isn't clear which this is."
+            return None, tr(
+                "Two Audible books score close ({score} and {other}), so it isn't clear which this is.",
+                score=best["score"],
+                other=other["score"],
             )
     return best, ""
 
@@ -470,7 +482,7 @@ def _ask(abs_: AbsClient, item_id: str, title: str, author: str) -> list:
         if e.status is None:
             raise AudibleDown(str(e)) from None
         if e.status >= 500:
-            raise AudibleDown("Audible's search didn't answer.") from None
+            raise AudibleDown(tr("Audible's search didn't answer.")) from None
         raise
     return found if isinstance(found, list) else []
 
@@ -565,7 +577,7 @@ def skip(db: Session, item_id: str, *, by: str) -> None:
     """None of these: leave the book alone from now on."""
     row = db.get(MatchBook, item_id)
     if row is None:
-        raise MatchProblem("That book isn't waiting for a look.", 404)
+        raise MatchProblem(tr("That book isn't waiting for a look."), 404)
     _skip(db, item_id, row.title, row.author, by)
     log.info("%s skipped %s for matching", by, row.title)
 
@@ -574,7 +586,7 @@ def look_again(db: Session, item_id: str, *, by: str) -> None:
     """Undo a skip: matching may look at the book again."""
     row = db.get(MatchBook, item_id)
     if row is None or row.state != "skipped":
-        raise MatchProblem("That book isn't skipped.", 404)
+        raise MatchProblem(tr("That book isn't skipped."), 404)
     db.delete(row)
     db.commit()
     log.info("%s let matching look at %s again", by, row.title)
@@ -686,10 +698,10 @@ def apply_match(
         if e.status == 403:
             raise NotAllowed() from None
         if e.status is None or e.status >= 500:
-            raise AudibleDown("Audiobookshelf couldn't reach Audible to match the book.") from None
+            raise AudibleDown(tr("Audiobookshelf couldn't reach Audible to match the book.")) from None
         raise
     if answer.get("warning"):
-        raise MatchProblem(f"Audible didn't find {asin}.", 404)
+        raise MatchProblem(tr("Audible didn't find {asin}.", asin=asin), 404)
     after_item = answer.get("libraryItem")
     if not isinstance(after_item, dict):
         after_item = abs_.get(f"/api/items/{book['id']}", expanded=1) or {}
@@ -699,7 +711,11 @@ def apply_match(
         if changed:
             _restore(abs_, book["id"], changed)
         raise MatchProblem(
-            f"Audiobookshelf matched a different book than {asin}, so that was put back as it was.", 409
+            tr(
+                "Audiobookshelf matched a different book than {asin}, so that was put back as it was.",
+                asin=asin,
+            ),
+            409,
         )
     filled = _changed_names(changed)
     change = MatchChange(
@@ -733,9 +749,12 @@ def add_chapters(db: Session, abs_: AbsClient, item_id: str, *, by: str) -> dict
     item = abs_.get(f"/api/items/{item_id}", expanded=1) or {}
     book = facts(item)
     if book["chapters"] > 1:
-        return {"outcome": "has", "message": f"It has {book['chapters']} chapters already."}
+        return {"outcome": "has", "message": tr("It has {count} chapters already.", count=book["chapters"])}
     if not book["asin"]:
-        return {"outcome": "no_asin", "message": "It has no ASIN, so Audible's chapters can't be looked up."}
+        return {
+            "outcome": "no_asin",
+            "message": tr("It has no ASIN, so Audible's chapters can't be looked up."),
+        }
     try:
         shown = chapters.preview(abs_, item_id, book["asin"], REGION)
     except chapters.ChapterProblem as e:
@@ -744,23 +763,29 @@ def add_chapters(db: Session, abs_: AbsClient, item_id: str, *, by: str) -> dict
         raise
     except AbsError as e:
         if e.status is None or e.status >= 500:
-            raise AudibleDown("Audnexus didn't answer about the chapters.") from None
+            raise AudibleDown(tr("Audnexus didn't answer about the chapters.")) from None
         raise
     audible = shown["audible"]
     if audible is None:
-        reason = shown["problem"] or "Audible has no chapter list for this book."
+        reason = shown["problem"] or tr("Audible has no chapter list for this book.")
         _look(db, book, "chapters", reason, {"asin": book["asin"]})
         return {"outcome": "look", "message": reason}
     way_key = audible["suggested"]
     way = audible["ways"][way_key]
     off = way["percent_off"]
     if off is None or abs(off) > CHAPTERS_PERCENT:
-        reason = (
-            "Audible doesn't know how long its recording is, so the chapters may not line up."
-            if off is None
-            else f"The file is {abs(off)}% {'longer' if off > 0 else 'shorter'} than Audible's recording, "
-            "so its chapters may not line up."
-        )
+        if off is None:
+            reason = tr("Audible doesn't know how long its recording is, so the chapters may not line up.")
+        elif off > 0:
+            reason = tr(
+                "The file is {percent}% longer than Audible's recording, so its chapters may not line up.",
+                percent=abs(off),
+            )
+        else:
+            reason = tr(
+                "The file is {percent}% shorter than Audible's recording, so its chapters may not line up.",
+                percent=abs(off),
+            )
         _look(
             db,
             book,
@@ -810,7 +835,7 @@ def add_chapters(db: Session, abs_: AbsClient, item_id: str, *, by: str) -> dict
     )
     db.commit()
     log.info("Added %d chapters to %s (%s) by %s", count, item_id, book["asin"], by or "Bookend")
-    return {"outcome": "added", "message": f"Added {count} chapters from Audible."}
+    return {"outcome": "added", "message": tr("Added {count} chapters from Audible.", count=count)}
 
 
 def process(
@@ -836,17 +861,17 @@ def _process(
     item = abs_.get(f"/api/items/{item_id}", expanded=1) or {}
     book = facts(item)
     if not book["book"] or not book["has_audio"]:
-        return {"outcome": "skip", "message": "This isn't an audiobook, so there's nothing to match."}
+        return {"outcome": "skip", "message": tr("This isn't an audiobook, so there's nothing to match.")}
     row = db.get(MatchBook, item_id)
     if row is not None and row.state == "skipped" and not ignore_skip:
-        return {"outcome": "skip", "message": "Skipped: an admin chose “None of these” for this book."}
+        return {"outcome": "skip", "message": tr("Skipped: an admin chose “None of these” for this book.")}
     said: list[str] = []
     if switches["auto"] and not book["asin"]:
         results = search(abs_, book, enough=threshold)
         best, reason = pick(results, threshold)
         if best is None:
             _look(db, book, "match", reason, {"results": [shown_result(r) for r in results[:SHOWN]]})
-            return {"outcome": "look", "message": f"{reason} It's on the Matching page under Needs a look."}
+            return {"outcome": "look", "message": tr(LOOK, reason=reason)}
         try:
             _, item = apply_match(
                 db, abs_, item, best["asin"], by=by, score_=best["score"], name=best["title"]
@@ -855,9 +880,16 @@ def _process(
             raise
         except MatchProblem as e:
             _look(db, book, "match", str(e), {"results": [shown_result(r) for r in results[:SHOWN]]})
-            return {"outcome": "look", "message": f"{e} It's on the Matching page under Needs a look."}
+            return {"outcome": "look", "message": tr(LOOK, reason=e)}
         book = facts(item)
-        said.append(f"Matched to Audible's “{best['title']}” ({best['asin']}, score {best['score']}).")
+        said.append(
+            tr(
+                "Matched to Audible's “{title}” ({asin}, score {score}).",
+                title=best["title"],
+                asin=best["asin"],
+                score=best["score"],
+            )
+        )
     if switches["chapters"] and book["chapters"] <= 1 and book["asin"]:
         try:
             done = add_chapters(db, abs_, item_id, by=by)
@@ -867,7 +899,7 @@ def _process(
             _look(db, book, "chapters", str(e), {"asin": book["asin"]})
             done = {"outcome": "look", "message": str(e)}
         if done["outcome"] == "look":
-            said.append(f"{done['message']} It's on the Matching page under Needs a look.")
+            said.append(tr(LOOK, reason=done["message"]))
             return {"outcome": "look", "message": " ".join(said)}
         if done["outcome"] == "added":
             said.append(done["message"])
@@ -877,9 +909,13 @@ def _process(
     if book["asin"]:
         return {
             "outcome": "nothing",
-            "message": f"Nothing to do: it has an ASIN ({book['asin']}) and {book['chapters']} chapters.",
+            "message": tr(
+                "Nothing to do: it has an ASIN ({asin}) and {count} chapters.",
+                asin=book["asin"],
+                count=book["chapters"],
+            ),
         }
-    return {"outcome": "nothing", "message": "Nothing to do with the switches as they are."}
+    return {"outcome": "nothing", "message": tr("Nothing to do with the switches as they are.")}
 
 
 def use(db: Session, abs_: AbsClient, item_id: str, asin: str, *, by: str) -> dict:
@@ -890,16 +926,16 @@ def use(db: Session, abs_: AbsClient, item_id: str, asin: str, *, by: str) -> di
         item = abs_.get(f"/api/items/{item_id}", expanded=1) or {}
         book = facts(item)
         if not book["has_audio"]:
-            raise MatchProblem("This isn't an audiobook.", 409)
+            raise MatchProblem(tr("This isn't an audiobook."), 409)
         if book["asin"]:
-            raise MatchProblem(f"This book already has an ASIN ({book['asin']}).", 409)
+            raise MatchProblem(tr("This book already has an ASIN ({asin}).", asin=book["asin"]), 409)
         row = db.get(MatchBook, item_id)
         results = (json.loads(row.detail or "{}").get("results") or []) if row is not None else []
         chosen = next((r for r in results if r.get("asin") == asin), {})
         _, item = apply_match(
             db, abs_, item, asin, by=by, score_=chosen.get("score"), name=chosen.get("title")
         )
-        said = [f"Matched to {asin}."]
+        said = [tr("Matched to {asin}.", asin=asin)]
         book = facts(item)
         if book["chapters"] <= 1:
             try:
@@ -910,7 +946,10 @@ def use(db: Session, abs_: AbsClient, item_id: str, asin: str, *, by: str) -> di
                 _look(db, book, "chapters", str(e), {"asin": book["asin"]})
                 done = {"outcome": "look", "message": str(e)}
             if done["outcome"] == "look":
-                return {"outcome": "look", "message": f"Matched to {asin}. {done['message']}"}
+                return {
+                    "outcome": "look",
+                    "message": tr("Matched to {asin}. {message}", asin=asin, message=done["message"]),
+                }
             if done["outcome"] == "added":
                 said.append(done["message"])
         _done(db, item_id)
@@ -923,16 +962,18 @@ def undo(db: Session, abs_: AbsClient, change_id: int, *, by: str) -> dict:
     with LOCK:
         change = db.get(MatchChange, change_id)
         if change is None:
-            raise MatchProblem("There's no such change.", 404)
+            raise MatchProblem(tr("There's no such change."), 404)
         if change.undone_at:
-            raise MatchProblem("That was undone already.", 409)
+            raise MatchProblem(tr("That was undone already."), 409)
         data = json.loads(change.undo or "{}")
-        message = "Undone."
+        said = [tr("Undone.")]
         if change.kind == "match":
             kept = _restore(abs_, change.item_id, data.get("fields") or {})
             if kept:
-                names = ", ".join(FIELD_NAMES.get(k, k) for k in kept)
-                message += f" Left as they are, because they were changed after matching: {names}."
+                names = ", ".join(tr(FIELD_NAMES[k]) if k in FIELD_NAMES else k for k in kept)
+                said.append(
+                    tr("Left as they are, because they were changed after matching: {names}.", names=names)
+                )
         else:
             item = abs_.get(f"/api/items/{change.item_id}", expanded=1) or {}
             now = [
@@ -942,7 +983,8 @@ def undo(db: Session, abs_: AbsClient, change_id: int, *, by: str) -> dict:
             ]
             if data.get("saved") is not None and now != data["saved"]:
                 raise MatchProblem(
-                    "The chapters were changed after Bookend added them, so they were left as they are.", 409
+                    tr("The chapters were changed after Bookend added them, so they were left as they are."),
+                    409,
                 )
             try:
                 chapters.write(abs_, change.item_id, data.get("chapters") or [])
@@ -956,7 +998,8 @@ def undo(db: Session, abs_: AbsClient, change_id: int, *, by: str) -> dict:
         if row is None or row.state != "skipped":
             _skip(db, change.item_id, change.title, None, by)
         log.info("%s undid %s on %s (change %d)", by, change.kind, change.item_id, change.id)
-        return {"message": message + " Automatic matching will leave this book alone (see Skipped)."}
+        said.append(tr("Automatic matching will leave this book alone (see Skipped)."))
+        return {"message": " ".join(said)}
 
 
 # --- lists for the background queue -------------------------------------------------

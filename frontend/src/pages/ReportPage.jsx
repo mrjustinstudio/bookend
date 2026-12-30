@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { api } from '../api.js';
+import { t } from '../i18n.js';
 import ReportProblem from '../components/ReportProblem.jsx';
 
 // "Report a problem" on a page of its own, for the phone app (which opens it
@@ -15,7 +16,7 @@ export default function ReportPage() {
   }, [id]);
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold">Report a problem{title ? `: ${title}` : ''}</h2>
+      <h1 className="text-xl font-semibold">{title ? t('Report a problem: {title}', { title }) : t('Report a problem')}</h1>
       <ReportProblem itemId={id} />
     </div>
   );

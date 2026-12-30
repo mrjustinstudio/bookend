@@ -88,6 +88,11 @@ class FakeKavita:
             },
         ]
         self.collection_series_ids = {5: [SAGA, AKIRA]}
+        # Kavita's AgeRating numbers (services/ratings.KAVITA); a series not
+        # here is Unknown (0).
+        self.age_ratings = {SAGA: 12, AKIRA: 8}
+        # Genres and tags per series (Kavita's series metadata).
+        self.metadata: dict[int, dict] = {}
         self.down = False
         self.calls: list[tuple[str, str, dict]] = []
         self.transport = httpx.MockTransport(self.handle)
@@ -113,6 +118,9 @@ class FakeKavita:
             assert (statement["comparison"], statement["field"]) == (0, 19)
             lib = int(statement["value"])
             found = [s for s in self.series.values() if s["libraryId"] == lib]
+            for more in body["statements"][1:]:
+                assert (more["comparison"], more["field"]) == (0, 4)  # age rating is
+                found = [s for s in found if self.age_ratings.get(s["id"], 0) == int(more["value"])]
             sort = body["sortOptions"]
             found.sort(key=lambda s: s["name"], reverse=not sort["isAscending"])
             page, size = int(params.get("PageNumber", 1)), int(params.get("PageSize", 0)) or len(found) or 1
@@ -128,6 +136,16 @@ class FakeKavita:
         if path.startswith("/api/Series/") and path.split("/")[-1].isdigit():
             sid = int(path.split("/")[-1])
             return httpx.Response(200, json=self.series[sid]) if sid in self.series else httpx.Response(404)
+
+        if path == "/api/Series/metadata":
+            sid = int(params["seriesId"])
+            if sid not in self.series:
+                return httpx.Response(404)
+            meta = self.metadata.get(sid, {})
+            return httpx.Response(
+                200,
+                json={"seriesId": sid, "genres": meta.get("genres", []), "tags": meta.get("tags", [])},
+            )
 
         if path == "/api/Series/volumes":
             sid = int(params["seriesId"])

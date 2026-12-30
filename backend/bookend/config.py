@@ -1,6 +1,29 @@
+import re
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# One piece of a URL base: letters, digits and - . _ ~ (nothing a browser
+# would change or a proxy would read differently).
+_PIECE = re.compile(r"[A-Za-z0-9._~-]+")
+
+
+def tidy_url_base(value: str) -> str:
+    """A URL base as Bookend keeps it: empty for the root, else like /bookend
+    (one slash in front, none at the end). bookend, /bookend/ and /bookend all
+    come out as /bookend, and a lone / as the root."""
+    pieces = [p for p in str(value or "").strip().split("/") if p]
+    for piece in pieces:
+        if piece in (".", "..") or not _PIECE.fullmatch(piece):
+            raise ValueError(
+                "BOOKEND_URL_BASE should be a path like /bookend: letters, digits and - . _ ~ only."
+            )
+    # /api would be taken for Bookend's own routes when asked on the port
+    # (the container's health check asks for /api/health there).
+    if pieces and pieces[0].lower() == "api":
+        raise ValueError("BOOKEND_URL_BASE can't start with /api: pick another name, like /bookend.")
+    return "/" + "/".join(pieces) if pieces else ""
 
 
 class Settings(BaseSettings):
@@ -28,6 +51,16 @@ class Settings(BaseSettings):
     # A device nobody has used for this many days is signed out. Audiobookshelf's
     # own sign-in key runs out 30 days after its last use, so longer wouldn't help.
     session_idle_days: int = 30
+    # Where Bookend sits on its address when a reverse proxy serves it under a
+    # path (https://example.com/bookend): "/bookend". Empty, the default, is
+    # the root. The proxy may pass the path on or take it off; Bookend answers
+    # either way, and still answers on its own port without it.
+    url_base: str = ""
+
+    @field_validator("url_base")
+    @classmethod
+    def _tidy_url_base(cls, value: str) -> str:
+        return tidy_url_base(value)
 
     @property
     def db_path(self) -> Path:

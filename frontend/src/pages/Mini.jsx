@@ -4,6 +4,7 @@ import { fitWindow } from '../player/fitWindow.js';
 import { miniHome, POPOUT_LAYOUTS, POPOUT_NAME, readMiniQuery, saveLayout } from '../player/link.js';
 import { usePlayer } from '../player/PlayerContext.jsx';
 import Player from './Player.jsx';
+import { t, useLanguage } from '../i18n.js';
 
 // Keeps the pop-out window exactly the size of what's in it: on opening,
 // when the shape changes, and whenever the content grows or shrinks (the
@@ -50,9 +51,11 @@ export default function Mini() {
   }, [player, search, navigate]);
 
   const title = state.session ? state.session.title : null;
+  // The window's title follows the language too.
+  const language = useLanguage();
   useEffect(() => {
-    document.title = title ? `${title} · Bookend` : 'Bookend player';
-  }, [title]);
+    document.title = title ? t('{title} · Bookend', { title }) : t('Bookend player');
+  }, [title, language]);
 
   useFitWindow(content, layout, !state.loading);
 

@@ -70,6 +70,36 @@ describe('Home', () => {
     expect(link).toHaveAttribute('href', '/book/item-phm');
     expect(link.querySelector('img')).toHaveAttribute('src', '/api/items/item-phm/cover?v=1&width=400');
   });
+
+  it('shows magazines with the newest issue first, for people who see comics', async () => {
+    const wired = { id: 40, name: 'Wired', library_id: 4, pages: 400, cover: '/api/comics/series/40/cover', issue_at: Date.UTC(2024, 5, 2, 12) };
+    const digest = { id: 41, name: 'Annual Digest', library_id: 4, pages: 90, cover: null, issue_at: null };
+    mockFetch({
+      'GET /api/auth/status': { user: { ...me, sees_comics: true } },
+      'GET /api/libraries': [],
+      'GET /api/comics/continue': [],
+      'GET /api/comics/magazines?size=20': { libraries: [{ id: 4, name: 'Magazines', manga: false, magazines: true }], latest: [wired, digest] },
+    });
+    renderAt('/');
+    expect(await screen.findByRole('heading', { name: 'Magazines' })).toBeInTheDocument();
+    const cards = screen.getAllByRole('link').filter((l) => l.getAttribute('href').startsWith('/comics/series/'));
+    expect(cards.map((l) => l.getAttribute('aria-label'))).toEqual(['Wired', 'Annual Digest']);
+    expect(screen.getByText(/^New issue Jun 2$/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'See all' })).toHaveAttribute('href', '/comics/4');
+  });
+
+  it('has no magazines shelf without a magazines library', async () => {
+    mockFetch({
+      'GET /api/auth/status': { user: { ...me, sees_comics: true } },
+      'GET /api/libraries': libs,
+      'GET /api/libraries/lib-audio/shelves': [{ id: 'continue-listening', label: 'Continue Listening', items: [phm] }],
+      'GET /api/libraries/lib-ebooks/shelves': [],
+      'GET /api/comics/magazines?size=20': { libraries: [], latest: [] },
+    });
+    renderAt('/');
+    expect(await screen.findByText('Continue Listening')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Magazines' })).not.toBeInTheDocument();
+  });
 });
 
 describe('Library', () => {

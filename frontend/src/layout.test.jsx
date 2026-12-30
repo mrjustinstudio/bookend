@@ -211,3 +211,15 @@ describe('tap targets', () => {
     }
   });
 });
+
+describe('the tab title', () => {
+  it("follows the page's top heading, and says Bookend without one", async () => {
+    const { titleFor } = await import('./pageTitle.js');
+    const root = document.createElement('main');
+    expect(titleFor(root)).toBe('Bookend');
+    root.innerHTML = '<h1>Collections</h1><h2>Mine</h2>';
+    expect(titleFor(root)).toBe('Collections · Bookend');
+    root.innerHTML = '<h1 data-title="Home">Hi, reader</h1>';
+    expect(titleFor(root)).toBe('Home · Bookend');
+  });
+});

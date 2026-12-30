@@ -18,7 +18,8 @@ from starlette.concurrency import run_in_threadpool
 from ..auth import current_sign_in
 from ..db import get_session
 from ..models import PersonalCollection, Picture, SignIn
-from ..services import collections, covers, everything, pictures
+from ..services import collections, covers, everything, limits, pictures
+from ..words import tr
 from .comics import with_kavita
 from .common import as_this_person
 
@@ -54,19 +55,27 @@ def _targets(request: Request, db: Session, row: SignIn, target: str) -> list[st
         )
         ids = [v["id"] for v in found["versions"]]
         if not ids:
-            raise HTTPException(status_code=404, detail="Not found in Audiobookshelf.")
+            raise HTTPException(status_code=404, detail=tr("Not found in Audiobookshelf."))
         return [f"abs:{i}" for i in ids]
     if kind == "kavita":
         if not row.account.sees_comics:
-            raise HTTPException(status_code=403, detail="Comics aren't turned on for you.")
+            raise HTTPException(status_code=403, detail=tr("Comics aren't turned on for you."))
         cards = with_kavita(request, db, everything.comic_cards)
-        if not any(str(c.get("id")) == ident for c in cards):
-            raise HTTPException(status_code=404, detail="Not found in Kavita's comics.")
+        card = next((c for c in cards if str(c.get("id")) == ident), None)
+        if card is None:
+            raise HTTPException(status_code=404, detail=tr("Not found in Kavita's comics."))
+        # People's pictures of it show it too: only for one they may read
+        # (a reading order: one with a series they may read).
+        person = limits.limits_for(db, row.account)
+        if person.rated and not person.comics([card]):
+            if person.unrated().comics([card]):
+                raise limits.above_rating()
+            raise HTTPException(status_code=404, detail=tr("Not found in Kavita's comics."))
         return [target]
     if kind == "mine":
         mine = db.get(PersonalCollection, int(ident)) if ident.isdigit() else None
         if mine is None or mine.account_id != row.account_id:
-            raise HTTPException(status_code=404, detail="That collection isn't there any more.")
+            raise HTTPException(status_code=404, detail=tr("That collection isn't there any more."))
         return [target]
 
     def shared(abs_):
@@ -108,7 +117,7 @@ def show_picture(
 ) -> Response:
     content = pictures.read(db, picture_id, width)
     if content is None:
-        raise HTTPException(status_code=404, detail="That picture was taken down.")
+        raise HTTPException(status_code=404, detail=tr("That picture was taken down."))
     return Response(content, media_type="image/webp", headers={"Cache-Control": KEEP})
 
 
@@ -119,7 +128,7 @@ def _keep(db: Session, row: SignIn, targets: list[str], content: bytes, choose: 
     )
     if (count or 0) >= PER_DAY:
         raise HTTPException(
-            status_code=429, detail="That's a lot of pictures for one day. Try again tomorrow."
+            status_code=429, detail=tr("That's a lot of pictures for one day. Try again tomorrow.")
         )
     try:
         pic = pictures.add(db, row.account_id, targets[0], content)
@@ -130,7 +139,7 @@ def _keep(db: Session, row: SignIn, targets: list[str], content: bytes, choose: 
     return {"id": pic.id, "picture": pictures.address(pic.id), "chosen": choose}
 
 
-@router.post("/pictures")
+@router.post("/pictures", max_body_size=covers.MAX_PICTURE)
 async def upload_picture(
     target: Target,
     request: Request,
@@ -142,12 +151,12 @@ async def upload_picture(
     most 10 MB) for a book, comic or collection: into the gallery, and by
     default the one they see."""
     if int(request.headers.get("content-length") or 0) > covers.MAX_PICTURE:
-        raise HTTPException(status_code=413, detail="That picture is bigger than 10 MB.")
+        raise HTTPException(status_code=413, detail=tr("That picture is bigger than 10 MB."))
     chunks, size = [], 0
     async for chunk in request.stream():
         size += len(chunk)
         if size > covers.MAX_PICTURE:
-            raise HTTPException(status_code=413, detail="That picture is bigger than 10 MB.")
+            raise HTTPException(status_code=413, detail=tr("That picture is bigger than 10 MB."))
         chunks.append(chunk)
     content = b"".join(chunks)
     targets = await run_in_threadpool(_targets, request, db, row, target)
@@ -165,7 +174,7 @@ def use_found(
     """A picture the cover search found, as the person's own cover."""
     url = covers.found_url(body.found)
     if url is None:
-        raise HTTPException(status_code=404, detail="That picture is gone. Search again.")
+        raise HTTPException(status_code=404, detail=tr("That picture is gone. Search again."))
     targets = _targets(request, db, row, target)
     try:
         content, _ = covers.fetch(url, transport=getattr(request.app.state, "picture_transport", None))
@@ -181,10 +190,10 @@ def choose_picture(
     """Choose a picture from the gallery, or go back to the usual cover."""
     if body.everyone and not (row.account.is_admin and body.target.startswith("shared:")):
         raise HTTPException(
-            status_code=403, detail="Only admins choose a shared collection's picture for everyone."
+            status_code=403, detail=tr("Only admins choose a shared collection's picture for everyone.")
         )
     if body.picture_id is not None and db.get(Picture, body.picture_id) is None:
-        raise HTTPException(status_code=404, detail="That picture was taken down.")
+        raise HTTPException(status_code=404, detail=tr("That picture was taken down."))
     targets = _targets(request, db, row, body.target)
     pictures.choose(db, None if body.everyone else row.account_id, targets, body.picture_id)
     return {"ok": True}
@@ -197,10 +206,10 @@ def remove_picture(
     """Take a picture down: its uploader, or an admin (any picture)."""
     pic = db.get(Picture, picture_id)
     if pic is None:
-        raise HTTPException(status_code=404, detail="That picture was taken down.")
+        raise HTTPException(status_code=404, detail=tr("That picture was taken down."))
     if not (row.account.is_admin or pic.account_id == row.account_id):
         raise HTTPException(
-            status_code=403, detail="Only the person who put it up, or an admin, can take it down."
+            status_code=403, detail=tr("Only the person who put it up, or an admin, can take it down.")
         )
     pictures.remove(db, picture_id)
     return {"ok": True}

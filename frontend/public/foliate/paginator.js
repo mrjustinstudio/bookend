@@ -1,3 +1,5 @@
+import { restoreStyles } from './restyle.js'
+
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 const debounce = (f, wait, immediate) => {
@@ -451,7 +453,10 @@ export class Paginator extends HTMLElement {
     #lastVisibleRange
     constructor() {
         super()
-        this.#root.innerHTML = `<style>
+        // Bookend: an adopted sheet, not a <style> block, as Bookend's page
+        // rules allow no inline styles (restyle.js).
+        const sheet = new CSSStyleSheet()
+        sheet.replaceSync(`
         :host {
             display: block;
             container-type: size;
@@ -540,7 +545,9 @@ export class Paginator extends HTMLElement {
             font-size: .75em;
             opacity: .6;
         }
-        </style>
+        `)
+        this.#root.adoptedStyleSheets = [sheet]
+        this.#root.innerHTML = `
         <div id="top">
             <div id="background" part="filter"></div>
             <div id="header"></div>
@@ -989,11 +996,16 @@ export class Paginator extends HTMLElement {
         if (src) {
             const view = this.#createView()
             const afterLoad = doc => {
+                restoreStyles(doc)
                 if (doc.head) {
-                    const $styleBefore = doc.createElement('style')
-                    doc.head.prepend($styleBefore)
-                    const $style = doc.createElement('style')
-                    doc.head.append($style)
+                    // Bookend: adopted sheets in place of two <style> blocks
+                    // (restyle.js). They come after the book's own sheets, so
+                    // the "before" one sits in a layer: the book's styles
+                    // still win over it, as when it came first.
+                    const { CSSStyleSheet } = doc.defaultView
+                    const $styleBefore = new CSSStyleSheet()
+                    const $style = new CSSStyleSheet()
+                    doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, $styleBefore, $style]
                     this.#styleMap.set(doc, [$styleBefore, $style])
                 }
                 onLoad?.({ doc, index })
@@ -1118,9 +1130,9 @@ export class Paginator extends HTMLElement {
         const [$beforeStyle, $style] = $$styles
         if (Array.isArray(styles)) {
             const [beforeStyle, style] = styles
-            $beforeStyle.textContent = beforeStyle
-            $style.textContent = style
-        } else $style.textContent = styles
+            $beforeStyle.replaceSync(`@layer foliate-before {\n${beforeStyle ?? ''}\n}`)
+            $style.replaceSync(style ?? '')
+        } else $style.replaceSync(styles ?? '')
 
         // NOTE: needs `requestAnimationFrame` in Chromium
         requestAnimationFrame(() =>

@@ -1,37 +1,39 @@
+import { N, labels } from '../i18n.js';
 import { pickLooks } from './settings.js';
 
 // Named reading presets: each sets how a book looks in one tap. Changing
 // anything afterwards makes it "Custom", which this device remembers so a
-// preset can be tried and the reader's own mix brought back.
+// preset can be tried and the reader's own mix brought back. Each label and
+// note comes out translated when read.
 export const PRESETS = [
-  {
-    id: 'paper', label: 'Paper', note: 'Black on white, serif',
+  labels({
+    id: 'paper', label: N('Paper'), note: N('Black on white, serif'),
     values: { theme: 'light', font: 'serif', text_size: 100, line_spacing: 1.5, margins: 'medium', warmth: 0, dim: 0 },
-  },
-  {
-    id: 'sepia', label: 'Sepia', note: 'Warm paper, serif',
+  }),
+  labels({
+    id: 'sepia', label: N('Sepia'), note: N('Warm paper, serif'),
     values: { theme: 'sepia', font: 'serif', text_size: 100, line_spacing: 1.6, margins: 'medium', warmth: 10, dim: 0 },
-  },
-  {
-    id: 'dark', label: 'Dark', note: 'Light grey on charcoal',
+  }),
+  labels({
+    id: 'dark', label: N('Dark'), note: N('Light grey on charcoal'),
     values: { theme: 'dark', font: 'book', text_size: 100, line_spacing: 1.5, margins: 'medium', warmth: 0, dim: 0 },
-  },
-  {
-    id: 'night', label: 'Night', note: 'Amber on black, for bed',
+  }),
+  labels({
+    id: 'night', label: N('Night'), note: N('Amber on black, for bed'),
     values: { theme: 'night', font: 'sans', text_size: 110, line_spacing: 1.6, margins: 'medium', warmth: 30, dim: 20 },
-  },
-  {
-    id: 'black', label: 'Black', note: 'For OLED screens',
+  }),
+  labels({
+    id: 'black', label: N('Black'), note: N('For OLED screens'),
     values: { theme: 'black', font: 'sans', text_size: 100, line_spacing: 1.5, margins: 'medium', warmth: 0, dim: 0 },
-  },
-  {
-    id: 'eink', label: 'E-Ink', note: 'Pure black on white, still',
+  }),
+  labels({
+    id: 'eink', label: N('E-Ink'), note: N('Pure black on white, still'),
     values: { theme: 'eink', font: 'serif', text_size: 110, line_spacing: 1.5, margins: 'medium', warmth: 0, dim: 0 },
-  },
-  {
-    id: 'contrast', label: 'High contrast', note: 'Big, plain, most contrast',
+  }),
+  labels({
+    id: 'contrast', label: N('High contrast'), note: N('Big, plain, most contrast'),
     values: { theme: 'eink', font: 'sans', text_size: 130, line_spacing: 1.8, margins: 'small', warmth: 0, dim: 0 },
-  },
+  }),
 ];
 
 // What a preset sets (Turning pages isn't one of them).

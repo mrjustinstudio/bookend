@@ -9,6 +9,8 @@ from typing import Any
 
 import httpx
 
+from ..words import tr
+
 log = logging.getLogger(__name__)
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 
@@ -22,7 +24,7 @@ class BindarrError(Exception):
 class BindarrClient:
     def __init__(self, url: str, key: str, *, transport: httpx.BaseTransport | None = None):
         if not url:
-            raise BindarrError("Bindarr's address isn't set (BOOKEND_BINDARR_URL).")
+            raise BindarrError(tr("Bindarr's address isn't set (BOOKEND_BINDARR_URL)."))
         self._http = httpx.Client(
             base_url=url.rstrip("/"),
             headers={"X-Api-Key": key, "Accept": "application/json"},
@@ -45,15 +47,15 @@ class BindarrClient:
             r = self._http.get(path, params=params or None)
         except httpx.HTTPError as e:
             log.warning("Can't reach Bindarr: %s", e)
-            raise BindarrError("Can't reach Bindarr.") from e
+            raise BindarrError(tr("Can't reach Bindarr.")) from e
         if r.status_code == 401:
-            raise BindarrError("Bindarr turned the key down.", 401)
+            raise BindarrError(tr("Bindarr turned the key down."), 401)
         if r.status_code >= 400:
-            raise BindarrError(f"Bindarr answered {r.status_code}.", r.status_code)
+            raise BindarrError(tr("Bindarr answered {status}.", status=r.status_code), r.status_code)
         try:
             return r.json()
         except ValueError as e:
-            raise BindarrError("Bindarr sent something that isn't JSON (is the address right?).") from e
+            raise BindarrError(tr("Bindarr sent something that isn't JSON (is the address right?).")) from e
 
     def lists(self) -> list[dict]:
         """Bindarr's import lists: id, name, source."""
@@ -80,5 +82,6 @@ def check_key(url: str, key: str, transport: Any = None) -> str:
     with BindarrClient(url, key, transport=transport) as bindarr:
         lists = bindarr.lists()
     if not lists:
-        return "Works. Bindarr has no lists yet."
-    return f"Works. Lists: {', '.join(x['name'] for x in lists[:6])}{'…' if len(lists) > 6 else ''}."
+        return tr("Works. Bindarr has no lists yet.")
+    names = ", ".join(x["name"] for x in lists[:6]) + ("…" if len(lists) > 6 else "")
+    return tr("Works. Lists: {names}.", names=names)

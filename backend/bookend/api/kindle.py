@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from ..auth import current_account, current_sign_in, require_admin
 from ..db import get_session
 from ..models import Account, SignIn
-from ..services import kindle, mail_providers
+from ..services import kindle, limits, mail_providers
+from ..words import keep, tr, tr_n
 from .common import as_this_person
 
 log = logging.getLogger(__name__)
@@ -22,7 +23,7 @@ router = APIRouter(tags=["kindle"])
 
 Id = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 
-NOT_ALLOWED = (
+NOT_ALLOWED = keep(
     "Sending books is turned off for your account (it goes with saving books to a phone). "
     "Ask whoever runs Bookend."
 )
@@ -60,14 +61,16 @@ def save_mail_settings(
 ) -> dict:
     provider = mail_providers.get(body.smtp_provider)
     if provider is None:
-        raise HTTPException(status_code=422, detail="Pick a mail provider from the list.")
+        raise HTTPException(status_code=422, detail=tr("Pick a mail provider from the list."))
     if not mail_providers.works(provider):
-        raise HTTPException(status_code=422, detail=provider["help"])
+        raise HTTPException(status_code=422, detail=tr(provider["help"]))
     sender = _clean(body.smtp_from)
     if not sender:
-        raise HTTPException(status_code=422, detail="Add the address emails are sent from.")
+        raise HTTPException(status_code=422, detail=tr("Add the address emails are sent from."))
     if not kindle.email_ok(sender):
-        raise HTTPException(status_code=422, detail="The sending address doesn't look like an email address.")
+        raise HTTPException(
+            status_code=422, detail=tr("The sending address doesn't look like an email address.")
+        )
     values = {
         "smtp_provider": provider["id"],
         "smtp_from": sender,
@@ -77,7 +80,9 @@ def save_mail_settings(
     if provider["id"] == "other":
         host = _clean(body.smtp_host)
         if not host:
-            raise HTTPException(status_code=422, detail="Add the mail server's name, like smtp.example.com.")
+            raise HTTPException(
+                status_code=422, detail=tr("Add the mail server's name, like smtp.example.com.")
+            )
         values |= {
             "smtp_host": host,
             "smtp_port": body.smtp_port or 587,
@@ -88,7 +93,9 @@ def save_mail_settings(
         rule = provider["username"]
         username = sender if rule == "address" else rule or _clean(body.smtp_username)
         if not username:
-            raise HTTPException(status_code=422, detail=f"Add the SMTP login {provider['name']} shows you.")
+            raise HTTPException(
+                status_code=422, detail=tr("Add the SMTP login {name} shows you.", name=tr(provider["name"]))
+            )
         values |= {
             "smtp_host": provider["host"],
             "smtp_port": provider["port"],
@@ -102,13 +109,15 @@ def save_mail_settings(
     ):
         raise HTTPException(
             status_code=422,
-            detail="Type the password again: the mail server or login changed, and the saved password "
-            "only goes to the server it was typed for.",
+            detail=tr(
+                "Type the password again: the mail server or login changed, and the saved password "
+                "only goes to the server it was typed for."
+            ),
         )
     if values["smtp_security"] == "none" and (keeps_password or body.smtp_password):
         raise HTTPException(
             status_code=422,
-            detail="Pick STARTTLS or SSL when there's a password, so it isn't sent in the clear.",
+            detail=tr("Pick STARTTLS or SSL when there's a password, so it isn't sent in the clear."),
         )
     kindle.save_settings(db, values)
     log.info("Mail settings changed by %s (%s)", admin.username, provider["id"])
@@ -135,11 +144,11 @@ def send_test_mail(
     turn down an email with no book). Answers in plain words when it fails."""
     to = body.to.strip()
     if not kindle.email_ok(to):
-        raise HTTPException(status_code=422, detail="That doesn't look like an email address.")
+        raise HTTPException(status_code=422, detail=tr("That doesn't look like an email address."))
     s = kindle.get_settings(db)
-    text = "If you can read this, Bookend can send books to Kindles from this address."
+    text = tr("If you can read this, Bookend can send books to Kindles from this address.")
     try:
-        kindle.send(s, kindle.message(s, to, "Bookend: test email", text, None))
+        kindle.send(s, kindle.message(s, to, tr("Bookend: test email"), text, None))
     except kindle.MailError as e:
         raise HTTPException(status_code=502, detail=str(e)) from None
     log.info("Test email sent by %s", admin.username)
@@ -195,23 +204,32 @@ def send_to_kindle(
     """Email the book's EPUB or PDF to the person's Kindle address."""
     account = row.account
     if not account.can_download:
-        raise HTTPException(status_code=403, detail=NOT_ALLOWED)
+        raise HTTPException(status_code=403, detail=tr(NOT_ALLOWED))
     s = kindle.get_settings(db)
     if not kindle.mail_ready(s):
         raise HTTPException(
             status_code=409,
-            detail="Send to Kindle isn't set up on this server yet. Ask whoever runs Bookend.",
+            detail=tr("Send to Kindle isn't set up on this server yet. Ask whoever runs Bookend."),
         )
     to = account.kindle_email
     if not to:
-        raise HTTPException(status_code=409, detail="Add your Kindle address on My account first.")
+        # The apps link to My account on this code, whatever the language.
+        raise HTTPException(
+            status_code=409,
+            detail=tr("Add your Kindle address on My account first."),
+            headers={"X-Bookend-Problem": "kindle-address"},
+        )
     limit: kindle.SendLimit = request.app.state.kindle_limit
     wait = limit.take(account.id)
     if wait:
         minutes = max(1, (wait + 59) // 60)
         raise HTTPException(
             status_code=429,
-            detail=f"That's a lot of books in an hour. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
+            detail=tr_n(
+                minutes,
+                "That's a lot of books in an hour. Try again in {n} minute.",
+                "That's a lot of books in an hour. Try again in {n} minutes.",
+            ),
             headers={"Retry-After": str(wait)},
         )
     try:
@@ -220,7 +238,7 @@ def send_to_kindle(
             s,
             to,
             book["title"],
-            f"{book['title']}, sent from Bookend.",
+            tr("{title}, sent from Bookend.", title=book["title"]),
             (kindle.file_name(book["title"], book["format"]), book["data"], kindle.FORMATS[book["format"]]),
         )
         kindle.send(s, msg)
@@ -243,6 +261,7 @@ def send_to_kindle(
 
 def _fetch(abs_, item_id: str) -> dict:
     """The book's details and its ebook file, as this person may see them."""
+    limits.require(abs_, item_id, "ebooks")
     item = abs_.get(f"/api/items/{item_id}") or {}
     book = kindle.kindle_book(item)
     if book["problem"]:
@@ -251,6 +270,9 @@ def _fetch(abs_, item_id: str) -> dict:
     if len(data) > kindle.MAX_BYTES:
         raise HTTPException(
             status_code=422,
-            detail=f"This ebook is {len(data) / (1024 * 1024):.0f} MB, and Kindle's email service takes up to 50 MB.",
+            detail=tr(
+                "This ebook is {size} MB, and Kindle's email service takes up to 50 MB.",
+                size=f"{len(data) / (1024 * 1024):.0f}",
+            ),
         )
     return {**book, "data": data}

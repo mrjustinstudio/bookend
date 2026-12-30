@@ -14,9 +14,12 @@ is "Ernest Cline".
 
 from __future__ import annotations
 
+import functools
 import re
+import threading
 import time
 import unicodedata
+from collections import OrderedDict
 from typing import Any
 
 KINDS = ("audiobook", "ebook", "comic", "magazine")
@@ -26,6 +29,8 @@ _ARTICLES = ("the", "a", "an")
 
 
 def _fold(text: str) -> str:
+    if text.isascii():  # most titles: nothing to take apart
+        return text.lower().replace("&", " and ")
     t = unicodedata.normalize("NFKD", text)
     return "".join(c for c in t if not unicodedata.combining(c)).lower().replace("&", " and ")
 
@@ -34,6 +39,9 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", _fold(text))
 
 
+# Titles and names are compared many times a page (every card of the All
+# tab, each sort): each is worked out once and remembered.
+@functools.lru_cache(maxsize=65_536)
 def title_key(title: str | None) -> str:
     """The title as compared. Brackets without a colon go (a series name, an
     ISBN, "(Forward collection)"); a bracket with a colon names the book
@@ -53,6 +61,7 @@ def title_key(title: str | None) -> str:
     return " ".join(ws) if ws else title.strip().casefold()
 
 
+@functools.lru_cache(maxsize=16_384)
 def author_key(name: str | None) -> str:
     """The first author's family name: "Ernest Cline", "Cline, Ernest" and
     "Cline, Ernest; Someone, Else" are all "cline"."""
@@ -67,6 +76,7 @@ def author_key(name: str | None) -> str:
     return ws[-1] if ws else ""
 
 
+@functools.lru_cache(maxsize=16_384)
 def display_author(name: str | None) -> str | None:
     """Names as people write them: "Cline, Ernest" is "Ernest Cline", and
     "Marrs, Jim; Dolan, Richard M." is "Jim Marrs, Richard M. Dolan". A list
@@ -84,6 +94,7 @@ def display_author(name: str | None) -> str | None:
     return ", ".join(flipped(p) for p in parts) or name
 
 
+@functools.lru_cache(maxsize=65_536)
 def isbn_key(isbn: str | None) -> str:
     """An ISBN as 13 digits (an ISBN-10 converted), or "" when it isn't one."""
     digits = re.sub(r"[^0-9Xx]", "", isbn or "").upper()
@@ -107,6 +118,7 @@ def group_key(card: dict) -> str:
 _ISBNISH = re.compile(r"^[\dXx\- ]{9,17}$")
 
 
+@functools.lru_cache(maxsize=65_536)
 def clean_title(title: str | None) -> str | None:
     """A title for the screen: without an ISBN or a "(... collection)" tag in
     brackets, or a trailing ": A Novel"."""
@@ -186,7 +198,9 @@ def group(cards: list[dict], chosen: dict[str, str] | None = None) -> list[dict]
     for key, members in zip(keys, groups, strict=True):
         picked = chosen.get(key)
         lead = next((c for c in members if c["id"] == picked and c.get("source") != "kavita"), None)
-        if lead is None:
+        if lead is None and len(members) == 1:
+            lead = members[0]
+        elif lead is None:
             lead = max(
                 members,
                 key=lambda c: ((c.get("progress") or {}).get("last_update") or 0, -members.index(c)),
@@ -208,12 +222,17 @@ def group(cards: list[dict], chosen: dict[str, str] | None = None) -> list[dict]
 
 class TimedCache:
     """A few seconds of memory per person, so paging through the All view
-    doesn't read every library from Audiobookshelf each time."""
+    doesn't read every library from Audiobookshelf each time.
+
+    Kept in the order things were put, so making room drops the oldest at
+    once, however full it is (a whole library's worth of age-rating checks
+    goes through limits._checked on one page)."""
 
     def __init__(self, seconds: float = 60.0, size: int = 64) -> None:
         self.seconds = seconds
         self.size = size
-        self._data: dict[Any, tuple[float, Any]] = {}
+        self._data: OrderedDict[Any, tuple[float, Any]] = OrderedDict()
+        self._lock = threading.Lock()
 
     def get(self, key: Any) -> Any:
         hit = self._data.get(key)
@@ -222,13 +241,15 @@ class TimedCache:
         return None
 
     def put(self, key: Any, value: Any) -> None:
-        if len(self._data) >= self.size:
-            oldest = min(self._data, key=lambda k: self._data[k][0])
-            self._data.pop(oldest, None)
-        self._data[key] = (time.monotonic(), value)
+        with self._lock:
+            self._data.pop(key, None)
+            while len(self._data) >= self.size:
+                self._data.popitem(last=False)
+            self._data[key] = (time.monotonic(), value)
 
     def drop(self, key: Any = None) -> None:
-        if key is None:
-            self._data.clear()
-        else:
-            self._data.pop(key, None)
+        with self._lock:
+            if key is None:
+                self._data.clear()
+            else:
+                self._data.pop(key, None)

@@ -44,6 +44,8 @@ _REDACTIONS = (
     re.compile(r"(?i)\b(bearer|basic)(\s+)([A-Za-z0-9._~+/=\-]{8,})"),
     # passkeys in tracker paths: /announce/<key>, /rss/<key>, /download/<key>
     re.compile(r"(?i)(/(?:announce|rss|download|dl)/)()([A-Za-z0-9]{16,})"),
+    # ?key=... (Google Books) and ?code=... (a page pass) in an address
+    re.compile(r"(?i)([?&](?:key|code)=)()([^\s&\"'#]+)"),
 )
 
 

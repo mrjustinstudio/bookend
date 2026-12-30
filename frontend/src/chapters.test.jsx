@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { moreItems, pickMore } from './testMenu.js';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import Chapters from './pages/Chapters.jsx';
 import ChapterFinder from './components/ChapterFinder.jsx';
@@ -288,7 +289,7 @@ describe('the book page', () => {
   it('gives admins Find chapters for audiobooks', async () => {
     mockFetch({ 'GET /api/items/item-solo': BOOK, 'GET /api/admin/chapters/item-solo': PREVIEW });
     renderBook({ is_admin: true });
-    await userEvent.click(await screen.findByRole('button', { name: 'Find chapters' }));
+    await pickMore('Find chapters');
     expect(await screen.findByText('Audible has 3 chapters for B08G9PRS1K.')).toBeInTheDocument();
   });
 
@@ -296,6 +297,6 @@ describe('the book page', () => {
     mockFetch({ 'GET /api/items/item-solo': BOOK });
     renderBook({ is_admin: false });
     expect(await screen.findByRole('heading', { name: 'The Lone File' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Find chapters' })).not.toBeInTheDocument();
+    expect(await moreItems()).not.toContain('Find chapters');
   });
 });

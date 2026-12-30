@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { setBase } from './base.js';
 import Mini from './pages/Mini.jsx';
 import Player from './pages/Player.jsx';
 import { fitWindow } from './player/fitWindow.js';
@@ -74,6 +75,19 @@ describe('popping out', () => {
     expect(open).toHaveBeenCalledWith('/mini?item=item-armada&t=150&play=1', POPOUT_NAME, POPOUT_FEATURES);
     expect(main.engine.getState().session).toBe(null);
     expect(main.server.calls.some((c) => c.path === '/play/play-1/close')).toBe(true);
+  });
+
+  it('opens the small window under a URL base too', async () => {
+    setBase('/bookend');
+    try {
+      const main = aWindow(bus());
+      await playing(main);
+      const open = vi.fn(() => ({}));
+      main.link.popOut(open);
+      expect(open).toHaveBeenCalledWith('/bookend/mini?item=item-armada&t=150&play=1', POPOUT_NAME, POPOUT_FEATURES);
+    } finally {
+      setBase('');
+    }
   });
 
   it('keeps playing here when the browser blocks the window', async () => {

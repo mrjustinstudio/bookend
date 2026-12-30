@@ -14,6 +14,8 @@ from urllib.parse import unquote
 
 import httpx
 
+from .fake_podcasts import FakePodcasts
+
 AUDIO, EBOOKS, PODCASTS = "lib-audio", "lib-ebooks", "lib-pod"
 PHM, ARMADA, RAMA, RAMA2 = "item-phm", "item-armada", "item-rama", "item-rama2"
 WMA = "item-wma"  # an audiobook in a type browsers can't play
@@ -87,6 +89,7 @@ def minified(item: dict) -> dict:
                 "publishedYear": md.get("publishedYear"),
                 "genres": list(md.get("genres") or []),
                 "publisher": md.get("publisher"),
+                "explicit": bool(md.get("explicit")),
             },
             "tags": list(media.get("tags") or []),
             "coverPath": media["coverPath"],
@@ -201,6 +204,8 @@ class FakeLibrary:
         self._collection_n = 0
         # Who may delete (ABS's "delete" permission).
         self.can_delete = {"u-root": True}
+        # The podcast library's shows and episodes (tests/fake_podcasts.py).
+        self.podcasts = FakePodcasts(PODCASTS)
 
     def add_book_without_chapters(
         self,
@@ -580,8 +585,11 @@ class FakeLibrary:
             return httpx.Response(403)
         body = json.loads(request.content or b"{}")
         if body:
+            episode = session.get("episode")
+            key = f"{session['item']}/{episode}" if episode else session["item"]
             p = self.progress[user_id].setdefault(
-                session["item"], {"libraryItemId": session["item"], "progress": 0, "ebookProgress": 0}
+                key,
+                {"libraryItemId": session["item"], "episodeId": episode, "progress": 0, "ebookProgress": 0},
             )
             p["currentTime"] = body["currentTime"]
             p["lastUpdate"] = int(time.time() * 1000)
@@ -657,6 +665,9 @@ class FakeLibrary:
         path, method = request.url.path, request.method
         parts = path.strip("/").split("/")  # ["api", ...]
         self.params[path] = dict(request.url.params)
+        answer = self.podcasts.handle(self, request, user_id)
+        if answer is not None:
+            return answer
 
         if method == "GET" and path == "/api/libraries":
             libs = [lib for lib in self.libraries if self._can_see(user_id, lib["id"])]
@@ -668,7 +679,14 @@ class FakeLibrary:
         if method == "PATCH" and parts[:3] == ["api", "me", "progress"] and len(parts) == 4:
             body = json.loads(request.content)
             p = self.progress[user_id].setdefault(
-                parts[3], {"libraryItemId": parts[3], "progress": 0, "currentTime": 0, "ebookProgress": 0}
+                parts[3],
+                {
+                    "id": f"progress-{parts[3]}",
+                    "libraryItemId": parts[3],
+                    "progress": 0,
+                    "currentTime": 0,
+                    "ebookProgress": 0,
+                },
             )
             if "isFinished" in body:
                 p["isFinished"] = body["isFinished"]
@@ -677,6 +695,15 @@ class FakeLibrary:
                 if key in body:
                     p[key] = body[key]
             p["lastUpdate"] = int(time.time() * 1000)
+            return httpx.Response(200, text="OK")  # Express's sendStatus(200)
+
+        if method == "DELETE" and parts[:3] == ["api", "me", "progress"] and len(parts) == 4:
+            # By the progress's own id, not the book's.
+            mine = self.progress[user_id]
+            found = next((k for k, v in mine.items() if v.get("id") == parts[3]), None)
+            if found is None:
+                return httpx.Response(404)
+            del mine[found]
             return httpx.Response(200)
 
         if method == "GET" and parts[:3] == ["api", "me", "progress"] and len(parts) == 4:

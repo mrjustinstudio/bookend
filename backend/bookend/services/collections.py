@@ -21,7 +21,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import CollectionRule, PersonalCollection, PersonalCollectionItem
+from ..words import keep, tr
 from . import library, pictures, versions
+from . import limits as limits_
 from .abs import AbsClient, AbsError
 from .everything import book_card, book_items, choices
 from .versions import TimedCache
@@ -61,11 +63,17 @@ class Shelf:
 
     def __init__(self, abs_: AbsClient, db: Session, account_id: int, comics: list[dict] | None = None):
         progress = library.progress_map(abs_)
+        limits = limits_.of(abs_)
         self.items: dict[str, dict] = {}
         self.cards: dict[str, dict] = {}
         for item, lib in book_items(abs_, account_id):
+            card = book_card(item, lib, progress)
+            if limits is not None:
+                card = limits.book(card, item)
+                if card is None:  # a book they may not see is left out everywhere
+                    continue
             self.items[item["id"]] = {**item, "_library": lib}
-            self.cards[item["id"]] = book_card(item, lib, progress)
+            self.cards[item["id"]] = card
         self.comics = {c["id"]: c for c in comics or []}
         self.chosen = choices(db, account_id)
 
@@ -207,7 +215,7 @@ def find_shared(abs_: AbsClient, account_id: int, cid: str) -> dict:
     for g in merged(abs_collections(abs_, account_id)):
         if any(p["id"] == cid for p in g["parts"]):
             return g
-    raise CollectionProblem("That collection isn't there any more.", 404)
+    raise CollectionProblem(tr("That collection isn't there any more."), 404)
 
 
 def shared_detail(abs_: AbsClient, db: Session, shelf: Shelf, account_id: int, cid: str) -> dict:
@@ -227,7 +235,7 @@ def _ids_by_library(shelf: Shelf, item_ids: Iterable[str]) -> dict[str, list[str
     for item_id in item_ids:
         lib = shelf.library_of(item_id)
         if lib is None:
-            raise CollectionProblem("One of those books isn't in a library you can see.", 404)
+            raise CollectionProblem(tr("One of those books isn't in a library you can see."), 404)
         if item_id not in out.setdefault(lib, []):
             out[lib].append(item_id)
     return out
@@ -248,10 +256,10 @@ def create_shared(
     abs_: AbsClient, shelf: Shelf, account_id: int, name: str, description: str, item_ids: list[str]
 ) -> str:
     if any(name_key(c["name"]) == name_key(name) for c in abs_collections(abs_, account_id)):
-        raise CollectionProblem("There's a collection with that name already.", 409)
+        raise CollectionProblem(tr("There's a collection with that name already."), 409)
     by_lib = _ids_by_library(shelf, _with_copies(shelf, item_ids))
     if not by_lib:
-        raise CollectionProblem("Pick at least one book for the collection.")
+        raise CollectionProblem(tr("Pick at least one book for the collection."))
     first = None
     for lib, ids in by_lib.items():
         made = abs_.post(
@@ -306,7 +314,7 @@ def change_shared(
     g = find_shared(abs_, account_id, cid)
     if name is not None and name_key(name) != name_key(g["name"]):
         if any(name_key(c["name"]) == name_key(name) for c in abs_collections(abs_, account_id)):
-            raise CollectionProblem("There's a collection with that name already.", 409)
+            raise CollectionProblem(tr("There's a collection with that name already."), 409)
     full = _with_copies(shelf, order) if order is not None else None
     for part in g["parts"]:
         body: dict[str, Any] = {}
@@ -334,7 +342,7 @@ def delete_shared(abs_: AbsClient, account_id: int, cid: str) -> None:
 def _mine(db: Session, account_id: int, cid: int) -> PersonalCollection:
     row = db.get(PersonalCollection, cid)
     if row is None or row.account_id != account_id:
-        raise CollectionProblem("That collection isn't there any more.", 404)
+        raise CollectionProblem(tr("That collection isn't there any more."), 404)
     return row
 
 
@@ -379,7 +387,9 @@ def personal_detail(db: Session, shelf: Shelf, account_id: int, cid: int) -> dic
 def create_personal(db: Session, account_id: int, name: str, description: str = "") -> PersonalCollection:
     count = db.scalar(select(func.count()).where(PersonalCollection.account_id == account_id)) or 0
     if count >= MAX_PERSONAL:
-        raise CollectionProblem(f"You have {MAX_PERSONAL} collections, the most there can be.", 429)
+        raise CollectionProblem(
+            tr("You have {count} collections, the most there can be.", count=MAX_PERSONAL), 429
+        )
     now = _now()
     row = PersonalCollection(
         account_id=account_id, name=name, description=description, created_at=now, updated_at=now
@@ -392,12 +402,12 @@ def create_personal(db: Session, account_id: int, name: str, description: str = 
 def add_personal(db: Session, shelf: Shelf, account_id: int, cid: int, source: str, item_id: str) -> None:
     row = _mine(db, account_id, cid)
     if shelf.card(source, item_id) is None:
-        raise CollectionProblem("That book isn't in a library you can see.", 404)
+        raise CollectionProblem(tr("That book isn't in a library you can see."), 404)
     if db.get(PersonalCollectionItem, (row.id, source, item_id)) is not None:
         return
     count = db.scalar(select(func.count()).where(PersonalCollectionItem.collection_id == row.id)) or 0
     if count >= MAX_ITEMS:
-        raise CollectionProblem(f"A collection can have {MAX_ITEMS} books at most.", 429)
+        raise CollectionProblem(tr("A collection can have {count} books at most.", count=MAX_ITEMS), 429)
     last = db.scalar(
         select(func.max(PersonalCollectionItem.position)).where(
             PersonalCollectionItem.collection_id == row.id
@@ -666,14 +676,14 @@ def matches(kind: str, rule: dict, books: list[dict], *, wanted: list[dict] | No
 
 # A book page's details that open a list of every book sharing them.
 BROWSE_FIELDS = {
-    "series": "Series",
-    "author": "By",
-    "narrator": "Read by",
-    "publisher": "Publisher",
-    "genre": "Genre",
-    "tag": "Tag",
-    "language": "Language",
-    "year": "Published in",
+    "series": keep("Series"),
+    "author": keep("By"),
+    "narrator": keep("Read by"),
+    "publisher": keep("Publisher"),
+    "genre": keep("Genre"),
+    "tag": keep("Tag"),
+    "language": keep("Language"),
+    "year": keep("Published in"),
 }
 
 
@@ -694,20 +704,22 @@ def browse(shelf: Shelf, field: str, value: str, sort: str | None = None, desc: 
 def check_rule(kind: str, rule: dict) -> None:
     """CollectionProblem when a rule can't work."""
     if kind not in RULE_KINDS:
-        raise CollectionProblem("That isn't a kind of automatic collection.")
+        raise CollectionProblem(tr("That isn't a kind of automatic collection."))
     if kind in ("series", "author") and not str(rule.get("value") or "").strip():
-        raise CollectionProblem(f"Name the {kind}.")
+        raise CollectionProblem(tr("Name the series.") if kind == "series" else tr("Name the author."))
     if kind in ("genre", "tag") and not [v for v in rule.get("values") or [] if str(v).strip()]:
-        raise CollectionProblem(f"Name at least one {kind}.")
+        raise CollectionProblem(
+            tr("Name at least one genre.") if kind == "genre" else tr("Name at least one tag.")
+        )
     if kind == "list" and not isinstance(rule.get("list_id"), int):
-        raise CollectionProblem("Pick a Bindarr list.")
+        raise CollectionProblem(tr("Pick a Bindarr list."))
     if kind == "smart":
         conditions = rule.get("conditions") or []
         if not conditions:
-            raise CollectionProblem("Add at least one condition.")
+            raise CollectionProblem(tr("Add at least one condition."))
         for c in conditions:
             if not isinstance(c, dict) or c.get("field") not in SMART_FIELDS:
-                raise CollectionProblem("One of the conditions isn't one Bookend knows.")
+                raise CollectionProblem(tr("One of the conditions isn't one Bookend knows."))
 
 
 def every_book(abs_: AbsClient, library_ids: list[str] | None = None) -> list[dict]:

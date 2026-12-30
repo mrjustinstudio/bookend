@@ -1,0 +1,14 @@
+# gitleaks settings for .github/workflows/quality.yml: its own rules, plus
+# the made-up keys the tests' stand-ins use on purpose. Each is listed by its
+# exact value, so a real key in the same file is still found.
+title = "Bookend"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up keys in the tests' stand-ins (backend/tests)"
+regexes = [
+  '''^kavita-key-0123456789abcdef0123$''',
+  '''^kavitaKey12345678$''',
+]

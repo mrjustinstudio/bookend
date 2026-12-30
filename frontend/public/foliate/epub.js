@@ -1,4 +1,5 @@
 import * as CFI from './epubcfi.js'
+import { moveStyles } from './restyle.js'
 
 const NS = {
     CONTAINER: 'urn:oasis:names:tc:opendocument:xmlns:container',
@@ -858,6 +859,10 @@ class Loader {
             for (const el of doc.querySelectorAll('[style]'))
                 el.setAttribute('style',
                     await this.replaceCSS(el.getAttribute('style'), href, parents))
+            // Bookend: and out of the page, as Bookend's page rules allow no
+            // inline styles (restyle.js). Each block's sheet is freed with the page.
+            await moveStyles(doc, (css, n) =>
+                this.createURL(`${href}#bookend-style-${n}`, css, MIME.CSS, href))
             // TODO: replace inline scripts? probably not worth the trouble
             const result = new XMLSerializer().serializeToString(doc)
             return this.createURL(href, result, item.mediaType, parent)

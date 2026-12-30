@@ -21,10 +21,12 @@ from starlette.background import BackgroundTask
 from ..auth import current_sign_in
 from ..db import get_session
 from ..models import PlaySession, SignIn
-from ..services import playback, signin
+from ..services import limits, listening, playback, signin
 from ..services.abs import AbsError
 from ..services.settings import starting_speed
-from .common import abs_args, abs_problem, as_this_person, signed_out
+from ..words import tr
+from .bounds import WhenMs
+from .common import abs_args, abs_problem, as_this_person, may_have, signed_out
 
 router = APIRouter(tags=["player"])
 
@@ -81,9 +83,52 @@ def _own_session(db: Session, row: SignIn, session_id: str) -> PlaySession:
     ps = db.get(PlaySession, session_id)
     if ps is None or ps.account_id != row.account_id:
         raise HTTPException(
-            status_code=404, detail="That listening session has ended. Press play to start again."
+            status_code=404, detail=tr("That listening session has ended. Press play to start again.")
         )
     return ps
+
+
+def start_session(
+    request: Request, db: Session, row: SignIn, item_id: str, body: PlayRequest, episode_id: str | None = None
+) -> dict:
+    """Open a listening session for a book (or a podcast episode) and
+    remember whose it is."""
+    device = playback.device_info(device_id=_device_id(row), device_name=row.device)
+    user_agent = (request.headers.get("user-agent") or "")[:300] or None
+
+    def start(abs_):
+        limits.require(abs_, item_id, "podcasts" if episode_id else "audiobooks")
+        return playback.start(
+            abs_,
+            item_id,
+            device=device,
+            mime_types=body.mime_types,
+            can_play_hls=body.can_play_hls,
+            user_agent=user_agent,
+            episode_id=episode_id,
+        )
+
+    session = as_this_person(request, db, row, start)
+    now = _now_ms()
+    db.execute(delete(PlaySession).where(PlaySession.last_saved_at < now - FORGET_AFTER_MS))
+    db.merge(
+        PlaySession(
+            id=session["session_id"],
+            account_id=row.account_id,
+            item_id=session["item_id"],
+            episode_id=session.get("episode_id"),
+            converted=session["converted"],
+            started_at=now // 1000,
+            last_saved_at=now,
+            last_place=session["start_time"],
+        )
+    )
+    db.commit()
+    listening.heard(row.account_id, session["session_id"])
+    # The speed this book starts at (its own, or the person's usual one; a
+    # podcast's episodes share the podcast's).
+    session["speed"] = starting_speed(db, row.account_id, session["item_id"])
+    return session
 
 
 @router.post("/items/{item_id}/play")
@@ -94,38 +139,7 @@ def start_playing(
     row: SignIn = Depends(current_sign_in),
     db: Session = Depends(get_session),
 ) -> dict:
-    device = playback.device_info(device_id=_device_id(row), device_name=row.device)
-    user_agent = (request.headers.get("user-agent") or "")[:300] or None
-    session = as_this_person(
-        request,
-        db,
-        row,
-        lambda abs_: playback.start(
-            abs_,
-            item_id,
-            device=device,
-            mime_types=body.mime_types,
-            can_play_hls=body.can_play_hls,
-            user_agent=user_agent,
-        ),
-    )
-    now = _now_ms()
-    db.execute(delete(PlaySession).where(PlaySession.last_saved_at < now - FORGET_AFTER_MS))
-    db.merge(
-        PlaySession(
-            id=session["session_id"],
-            account_id=row.account_id,
-            item_id=session["item_id"],
-            converted=session["converted"],
-            started_at=now // 1000,
-            last_saved_at=now,
-            last_place=session["start_time"],
-        )
-    )
-    db.commit()
-    # The speed this book starts at (its own, or the person's usual one).
-    session["speed"] = starting_speed(db, row.account_id, session["item_id"])
-    return session
+    return start_session(request, db, row, item_id, body)
 
 
 @router.get("/items/{item_id}/saving")
@@ -141,15 +155,20 @@ def files_for_saving(
     if not row.account.can_download:
         raise HTTPException(
             status_code=403,
-            detail="Saving books to your phone is turned off for your account. Ask whoever runs Bookend.",
+            detail=tr("Saving books to your phone is turned off for your account. Ask whoever runs Bookend."),
         )
-    return as_this_person(request, db, row, lambda abs_: playback.for_saving(abs_, item_id))
+
+    def saving(abs_):
+        limits.require(abs_, item_id, "audiobooks")
+        return playback.for_saving(abs_, item_id)
+
+    return as_this_person(request, db, row, saving)
 
 
 class OfflinePlace(BaseModel):
     current_time: float = Field(ge=0, le=10_000_000)
     duration: float = Field(0, ge=0, le=10_000_000)
-    listened_at: int = Field(ge=0)  # when the phone got there, in ms since 1970
+    listened_at: WhenMs  # when the phone got there, in ms since 1970
 
 
 @router.post("/items/{item_id}/place")
@@ -188,14 +207,16 @@ def save_place(
         db,
         row,
         lambda abs_: playback.save(
-            abs_, ps.id, ps.item_id, body.current_time, body.time_listened, body.duration
+            abs_, ps.id, ps.item_id, body.current_time, body.time_listened, body.duration, ps.episode_id
         ),
     )
     if still_open:
         ps.last_saved_at = _now_ms()
         ps.last_place = body.current_time
+        listening.heard(row.account_id, session_id)
     else:
         db.delete(ps)
+        listening.stopped(row.account_id, session_id)
     db.commit()
     return {"open": still_open}
 
@@ -214,11 +235,12 @@ def close_session(
         db,
         row,
         lambda abs_: playback.close(
-            abs_, ps.id, ps.item_id, body.current_time, body.time_listened, body.duration
+            abs_, ps.id, ps.item_id, body.current_time, body.time_listened, body.duration, ps.episode_id
         ),
     )
     db.delete(ps)
     db.commit()
+    listening.stopped(row.account_id, session_id)
     return {"closed": True}
 
 
@@ -232,7 +254,7 @@ def check_place(
     """Whether another device moved the place on since this one last saved,
     and where it is now. The app asks when you press play after a pause."""
     ps = _own_session(db, row, session_id)
-    progress = as_this_person(request, db, row, lambda abs_: playback.place(abs_, ps.item_id))
+    progress = as_this_person(request, db, row, lambda abs_: playback.place(abs_, ps.item_id, ps.episode_id))
     moved = bool(
         progress
         and (progress["last_update"] or 0) > ps.last_saved_at + 1000
@@ -267,12 +289,12 @@ async def pass_through(
     status = stream.status
     if status >= 400 and status != 416:  # 416: that range isn't in the file
         await stream.aclose()
-        raise abs_problem(AbsError(f"Audiobookshelf answered {status}.", status))
+        raise abs_problem(AbsError(tr("Audiobookshelf answered {status}.", status=status), status))
     headers = {h: stream.headers[h] for h in PASS_HEADERS if h in stream.headers}
     headers.setdefault("content-type", "application/octet-stream")
     if audio_only and status != 416 and not is_audio(headers["content-type"]):
         await stream.aclose()
-        raise HTTPException(status_code=415, detail="That file isn't audio.")
+        raise HTTPException(status_code=415, detail=tr("That file isn't audio."))
     headers.update(extra_headers or {})
     return StreamingResponse(
         stream.chunks(), status_code=status, headers=headers, background=BackgroundTask(stream.aclose)
@@ -288,7 +310,8 @@ async def get_audio(
     db: Session = Depends(get_session),
 ) -> Response:
     """One of a book's audio files, as ABS has it. ABS checks the person may
-    hear the book."""
+    hear the book; Bookend checks they may have it as an audiobook."""
+    await may_have(request, db, row, item_id, "audiobooks")
     return await pass_through(request, db, row, f"/api/items/{item_id}/file/{file_id}", audio_only=True)
 
 
@@ -305,5 +328,5 @@ async def get_converted(
     person's first."""
     ps = _own_session(db, row, session_id)
     if not ps.converted:
-        raise HTTPException(status_code=404, detail="This book isn't being converted.")
+        raise HTTPException(status_code=404, detail=tr("This book isn't being converted."))
     return await pass_through(request, db, row, f"/hls/{session_id}/{name}", audio_only=True)

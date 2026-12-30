@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { t } from '../i18n.js';
+import { Loading } from './States.jsx';
 
 function Choices({ legend, rows, busy, onToggle }) {
   if (!rows || rows.length === 0) return null;
@@ -29,7 +31,7 @@ function NewOne({ label, placeholder, busy, onMake }) {
         <span className="block text-zinc-400">{label}</span>
         <input className="field" maxLength={100} value={name} placeholder={placeholder} onChange={(e) => setName(e.target.value)} />
       </label>
-      <button className="btn-quiet" disabled={busy || !name.trim()}>Make it with this book</button>
+      <button className="btn-quiet" disabled={busy || !name.trim()}>{t('Make it with this book')}</button>
     </form>
   );
 }
@@ -78,7 +80,7 @@ export default function AddToCollection({ itemId, source = 'abs', onClose }) {
         c.has
           ? api(`/collections/mine/${c.id}/items/${source}/${itemId}`, { method: 'DELETE' })
           : api(`/collections/mine/${c.id}/items`, { method: 'POST', body: { id: itemId, source } }),
-      c.has ? `Taken out of ${c.name}.` : `Added to ${c.name}.`,
+      c.has ? t('Taken out of {name}.', { name: c.name }) : t('Added to {name}.', { name: c.name }),
     );
   const toggleShared = (c) =>
     run(
@@ -86,32 +88,32 @@ export default function AddToCollection({ itemId, source = 'abs', onClose }) {
         c.has
           ? api(`/collections/shared/${c.id}/items/${itemId}`, { method: 'DELETE' })
           : api(`/collections/shared/${c.id}/items`, { method: 'POST', body: { item_id: itemId } }),
-      c.has ? `Taken out of ${c.name}.` : `Added to ${c.name}.`,
+      c.has ? t('Taken out of {name}.', { name: c.name }) : t('Added to {name}.', { name: c.name }),
     );
 
   return (
-    <section className="card max-w-xl space-y-4" aria-label="Add to a collection">
-      {!data && !error && <p className="text-sm text-zinc-400">Loading…</p>}
+    <section className="card max-w-xl space-y-4" aria-label={t('Add to a collection')}>
+      {!data && !error && <Loading shape="lines" />}
       {data && (
         <>
-          <Choices legend="Your collections (only you see them)" rows={data.mine} busy={busy} onToggle={toggleMine} />
-          <NewOne label="A new collection of yours" placeholder="Bedtime stories" busy={busy}
+          <Choices legend={t('Your collections (only you see them)')} rows={data.mine} busy={busy} onToggle={toggleMine} />
+          <NewOne label={t('A new collection of yours')} placeholder={t('Bedtime stories')} busy={busy}
             onMake={(name) =>
               run(() => api('/collections/mine', { method: 'POST', body: { name, items: [{ id: itemId, source }] } }),
-                `Made ${name}.`)} />
+                t('Made {name}.', { name }))} />
           {data.shared && (
             <div className="space-y-4 border-t border-zinc-800 pt-3">
-              <Choices legend="Shared collections (everyone sees them)" rows={data.shared} busy={busy} onToggle={toggleShared} />
-              <NewOne label="A new shared collection" placeholder="Award winners" busy={busy}
+              <Choices legend={t('Shared collections (everyone sees them)')} rows={data.shared} busy={busy} onToggle={toggleShared} />
+              <NewOne label={t('A new shared collection')} placeholder={t('Award winners')} busy={busy}
                 onMake={(name) =>
-                  run(() => api('/collections/shared', { method: 'POST', body: { name, items: [itemId] } }), `Made ${name}.`)} />
+                  run(() => api('/collections/shared', { method: 'POST', body: { name, items: [itemId] } }), t('Made {name}.', { name }))} />
             </div>
           )}
         </>
       )}
       {note && <p role="status" className="text-sm text-emerald-400">{note}</p>}
       {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-      {onClose && <button type="button" className="btn-quiet" onClick={onClose}>Close</button>}
+      {onClose && <button type="button" className="btn-quiet" onClick={onClose}>{t('Close')}</button>}
     </section>
   );
 }

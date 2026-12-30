@@ -1,12 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Bookend</title>
-  <rect width="64" height="64" rx="14" fill="#09090b"/>
-  <g fill="#38bdf8">
+  <style>
+    .tile, .play { fill: #09090b; }
+    .line { stroke: #09090b; }
+    .book { fill: #38bdf8; }
+    @media (prefers-color-scheme: light) {
+      .tile, .play { fill: #f0f9ff; }
+      .line { stroke: #f0f9ff; }
+      .book { fill: #0284c7; }
+    }
+  </style>
+  <rect class="tile" width="64" height="64" rx="14"/>
+  <g class="book">
     <path d="M30 19C24 15 16 14 9 16V47C16 45 24 46 30 50Z"/>
     <path d="M34 19C40 15 48 14 55 16V47C48 45 40 46 34 50Z"/>
   </g>
-  <g stroke="#09090b" stroke-width="2.4" stroke-linecap="round">
-    <path d="M14 25.5H25M14 31.5H25M14 37.5H22"/>
-  </g>
-  <path d="M39.5 26V40L50.5 33Z" fill="#09090b"/>
+  <path class="line" d="M14 25.5H25M14 31.5H25M14 37.5H22" fill="none" stroke-width="2.4" stroke-linecap="round"/>
+  <path class="play" d="M39.5 26V40L50.5 33Z"/>
 </svg>

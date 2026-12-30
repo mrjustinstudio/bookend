@@ -12,6 +12,8 @@ import base64
 from typing import Any
 from urllib.parse import quote
 
+from ..words import tr
+from . import limits as limits_
 from .abs import AbsClient, AbsError
 from .reading import readable
 
@@ -52,8 +54,19 @@ def present(item: Any) -> bool:
     )
 
 
-def cards(found: Any, progress: dict[str, dict]) -> list[dict]:
-    return [card(i, progress) for i in found or [] if present(i)]
+def cards(found: Any, progress: dict[str, dict], limits: limits_.Limits | None = None) -> list[dict]:
+    """Cards for the items that are there, as ``limits`` let the person see
+    them (all of them with no limits)."""
+    out = []
+    for i in found or []:
+        if not present(i):
+            continue
+        c = card(i, progress)
+        if limits is not None:
+            c = limits.book(c, i)
+        if c is not None:
+            out.append(c)
+    return out
 
 
 def abs_filter(group: str, value: str) -> str:
@@ -184,14 +197,34 @@ def book(item: dict, progress: dict[str, dict]) -> dict:
 # --- what the routes ask for ---------------------------------------------------
 
 
-def libraries(abs_: AbsClient) -> list[dict]:
-    """The book libraries this person can see (podcast libraries are left out)."""
+def book_libraries(abs_: AbsClient) -> list[dict]:
+    """The book libraries Audiobookshelf lets this person see (podcast
+    libraries are left out)."""
     data = abs_.get("/api/libraries") or {}
     out = []
     for lib in data.get("libraries") or []:
         if lib.get("mediaType", "book") != "book":
             continue
         out.append({"id": lib["id"], "name": lib.get("name") or "Library", "icon": lib.get("icon")})
+    return out
+
+
+def libraries(abs_: AbsClient) -> list[dict]:
+    """The book libraries this person sees: Audiobookshelf's, less any with
+    nothing in it for them."""
+    out = book_libraries(abs_)
+    limits = limits_.of(abs_)
+    if limits is not None and limits.books_limited:
+        # Leave out a library with nothing they may see (an ebook library,
+        # for someone who doesn't see ebooks).
+        from .everything import book_items  # here: everything imports this module
+
+        shown = {
+            lib["id"]
+            for item, lib in book_items(abs_, limits.account_id)
+            if limits.book(card(item, {}), item) is not None
+        }
+        out = [lib for lib in out if lib["id"] in shown]
     return out
 
 
@@ -202,7 +235,7 @@ def shelves(abs_: AbsClient, library_id: str, *, per_shelf: int = 12) -> list[di
     for shelf in raw:
         if shelf.get("id") not in BOOK_SHELVES or shelf.get("type") != "book":
             continue
-        items = cards(shelf.get("entities"), progress)
+        items = cards(shelf.get("entities"), progress, limits_.of(abs_))
         if items:
             out.append({"id": shelf["id"], "label": shelf.get("label") or shelf["id"], "items": items})
     return out
@@ -225,6 +258,9 @@ def items(
         "sort": SORTS.get(sort, SORTS["title"]),
         "desc": 1 if desc else 0,
     }
+    limits = limits_.of(abs_)
+    if limits is not None and limits.books_limited:
+        return _items_kept(abs_, limits, library_id, page=page, limit=limit, sort=sort, desc=desc, show=show)
     if show in SHOWS and show != "all":
         params["filter"] = abs_filter("progress", show)
     missing = _missing_count(abs_, library_id) if show == "all" else 0
@@ -245,6 +281,38 @@ def items(
     }
 
 
+def _items_kept(
+    abs_: AbsClient,
+    limits: limits_.Limits,
+    library_id: str,
+    *,
+    page: int,
+    limit: int,
+    sort: str,
+    desc: bool,
+    show: str,
+) -> dict:
+    """A library's list for someone some books are hidden from: made here
+    from the whole library (kept a while, see everything.book_items), so
+    pages stay full and the count is right."""
+    from .everything import book_card, page_of, sorter, state  # here: everything imports this module
+
+    progress = progress_map(abs_)
+    shown = []
+    for item, lib in book_items_of(abs_, limits.account_id, library_id):
+        c = limits.book(book_card(item, lib, progress), item)
+        if c is not None and (show == "all" or state(c) == show):
+            shown.append(c)
+    shown.sort(key=sorter(sort), reverse=desc)
+    return page_of(shown, page, limit)
+
+
+def book_items_of(abs_: AbsClient, account_id: int, library_id: str) -> list[tuple[dict, dict]]:
+    from .everything import book_items  # here: everything imports this module
+
+    return [(i, lib) for i, lib in book_items(abs_, account_id) if lib["id"] == library_id]
+
+
 def _missing_count(abs_: AbsClient, library_id: str) -> int:
     """How many of a library's items Audiobookshelf flags missing or invalid
     (its "issues" filter), so the Library page's count leaves them out."""
@@ -258,8 +326,9 @@ def _missing_count(abs_: AbsClient, library_id: str) -> int:
 def search(abs_: AbsClient, library_id: str, q: str, *, limit: int = 12) -> dict:
     data = abs_.get(f"/api/libraries/{library_id}/search", q=q, limit=limit) or {}
     progress = progress_map(abs_)
-    return {
-        "books": cards([m.get("libraryItem") for m in data.get("book") or []], progress),
+    limits = limits_.of(abs_)
+    found = {
+        "books": cards([m.get("libraryItem") for m in data.get("book") or []], progress, limits),
         "series": [
             {"id": m["series"]["id"], "name": m["series"].get("name")}
             for m in data.get("series") or []
@@ -267,11 +336,52 @@ def search(abs_: AbsClient, library_id: str, q: str, *, limit: int = 12) -> dict
         ],
         "authors": [{"id": a["id"], "name": a.get("name")} for a in data.get("authors") or [] if a.get("id")],
     }
+    if limits is not None and limits.books_limited:
+        # Only series and authors with a book they may see.
+        series_names, author_names = _shown_names(abs_, limits, library_id)
+        found["series"] = [s for s in found["series"] if (s["name"] or "").casefold() in series_names]
+        found["authors"] = [a for a in found["authors"] if (a["name"] or "").casefold() in author_names]
+    return found
+
+
+def _shown_names(abs_: AbsClient, limits: limits_.Limits, library_id: str) -> tuple[set[str], set[str]]:
+    """The series and author names of the library's books they may see."""
+    series_names: set[str] = set()
+    author_names: set[str] = set()
+    for item, _ in book_items_of(abs_, limits.account_id, library_id):
+        if limits.book(card(item, {}), item) is None:
+            continue
+        metadata = (item.get("media") or {}).get("metadata") or {}
+        for part in str(metadata.get("seriesName") or "").split(","):
+            name = part.strip().rsplit(" #", 1)[0].strip()
+            if name:
+                series_names.add(name.casefold())
+        for s in metadata.get("series") or []:
+            if isinstance(s, dict) and s.get("name"):
+                series_names.add(str(s["name"]).casefold())
+        for part in str(metadata.get("authorName") or "").split(","):
+            if part.strip():
+                author_names.add(part.strip().casefold())
+        for a in metadata.get("authors") or []:
+            if isinstance(a, dict) and a.get("name"):
+                author_names.add(str(a["name"]).casefold())
+    return series_names, author_names
 
 
 def item(abs_: AbsClient, item_id: str) -> dict:
     data = abs_.get(f"/api/items/{item_id}", expanded=1) or {}
-    return book(data, progress_map(abs_))
+    if limits_.is_podcast(data):  # a podcast has its own page (services/podcasts.py)
+        raise AbsError(tr("Not found."), 404)
+    out = book(data, progress_map(abs_))
+    limits = limits_.of(abs_)
+    if limits is not None:
+        seen = limits.book(out, data)
+        if seen is None:
+            if limits.rating_hides_book(out, data):
+                raise limits_.above_rating()
+            raise AbsError(tr("Not found."), 404)
+        out = seen
+    return out
 
 
 def _author_label(name: str) -> str:
@@ -282,7 +392,7 @@ def _author_label(name: str) -> str:
     names = people({"authors": [{"name": name}]})
     if len(names) < 2:
         return names[0] if names else name
-    return f"{', '.join(names[:-1])} and {names[-1]}"
+    return tr("{first} and {last}", first=", ".join(names[:-1]), last=names[-1])
 
 
 def related(abs_: AbsClient, item_id: str) -> list[dict]:
@@ -294,6 +404,7 @@ def related(abs_: AbsClient, item_id: str) -> list[dict]:
     metadata = (data.get("media") or {}).get("metadata") or {}
     library_id = data.get("libraryId")
     progress = progress_map(abs_)
+    limits = limits_.of(abs_)
     seen = {item_id}
     rows: list[dict] = []
 
@@ -303,7 +414,10 @@ def related(abs_: AbsClient, item_id: str) -> list[dict]:
             if not present(i) or i["id"] in seen:
                 continue
             seen.add(i["id"])
-            cards.append(card(i, progress))
+            c = card(i, progress) if limits is None else limits.book(card(i, progress), i)
+            if c is None:
+                continue
+            cards.append(c)
             if len(cards) >= RELATED_PER_ROW:
                 break
         if cards:
@@ -324,9 +438,8 @@ def related(abs_: AbsClient, item_id: str) -> list[dict]:
             )
         except AbsError:
             continue
-        add(
-            "series", s["id"], f"More in {s.get('name') or 'this series'}", (found or {}).get("results") or []
-        )
+        title = tr("More in {name}", name=s["name"]) if s.get("name") else tr("More in this series")
+        add("series", s["id"], title, (found or {}).get("results") or [])
     for a in [a for a in metadata.get("authors") or [] if isinstance(a, dict) and a.get("id")][
         :RELATED_AUTHORS
     ]:
@@ -337,7 +450,9 @@ def related(abs_: AbsClient, item_id: str) -> list[dict]:
         add(
             "author",
             a["id"],
-            f"More by {_author_label(a.get('name') or 'this author')}",
+            tr("More by {name}", name=_author_label(a["name"]))
+            if a.get("name")
+            else tr("More by this author"),
             (found or {}).get("libraryItems") or [],
         )
     return rows
@@ -361,17 +476,47 @@ def series(abs_: AbsClient, library_id: str, series_id: str) -> dict:
         or {}
     )
     progress = progress_map(abs_)
+    items = cards(data.get("results"), progress, limits_.of(abs_))
+    _not_all_hidden(abs_, data.get("results"), items)
     return {
         "id": series_id,
         "name": info.get("name") or "Series",
         "description": info.get("description"),
-        "items": cards(data.get("results"), progress),
+        "items": items,
     }
+
+
+def _not_all_hidden(abs_: AbsClient, found: list | None, seen: list[dict]) -> None:
+    """A series or author page whose books are all hidden from them isn't
+    shown either (its name, words and picture are about those books)."""
+    limits = limits_.of(abs_)
+    if seen or limits is None or not limits.books_limited or not cards(found, {}, None):
+        return
+    if limits.rated and cards(found, {}, limits.unrated()):
+        raise limits_.above_rating()
+    raise AbsError(tr("Not found."), 404)
 
 
 def author(abs_: AbsClient, author_id: str) -> dict:
     data = abs_.get(f"/api/authors/{author_id}", include="items,series") or {}
     progress = progress_map(abs_)
+    limits = limits_.of(abs_)
+    series_list = [{"id": s["id"], "name": s.get("name")} for s in data.get("series") or [] if s.get("id")]
+    if limits is not None and limits.books_limited:
+        names = set()
+        for i in data.get("libraryItems") or []:
+            if present(i) and limits.book(card(i, {}), i) is not None:
+                metadata = (i.get("media") or {}).get("metadata") or {}
+                names |= {
+                    str(x.get("name")).casefold() for x in metadata.get("series") or [] if isinstance(x, dict)
+                }
+                names |= {
+                    p.strip().rsplit(" #", 1)[0].strip().casefold()
+                    for p in str(metadata.get("seriesName") or "").split(",")
+                }
+        series_list = [x for x in series_list if (x["name"] or "").casefold() in names]
+    items = cards(data.get("libraryItems"), progress, limits_.of(abs_))
+    _not_all_hidden(abs_, data.get("libraryItems"), items)
     return {
         "id": author_id,
         "name": data.get("name") or "Author",
@@ -379,6 +524,6 @@ def author(abs_: AbsClient, author_id: str) -> dict:
         "image": f"/api/authors/{author_id}/image?v={data.get('updatedAt') or ''}"
         if data.get("imagePath")
         else None,
-        "items": cards(data.get("libraryItems"), progress),
-        "series": [{"id": s["id"], "name": s.get("name")} for s in data.get("series") or [] if s.get("id")],
+        "items": items,
+        "series": series_list,
     }

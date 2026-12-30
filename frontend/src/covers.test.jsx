@@ -40,8 +40,8 @@ describe('Choose my cover', () => {
     });
     render(<MemoryRouter initialEntries={['/cover/abs/b1']}><App /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Choose my cover' })).toBeInTheDocument();
-    expect(screen.getByText(/Only you see the cover you choose/)).toBeInTheDocument();
-    expect(screen.getByText('Yours')).toBeInTheDocument();
+    expect(await screen.findByText(/Only you see the cover you choose/)).toBeInTheDocument();
+    expect(screen.getByText('Your picture')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Take down/ })).toHaveLength(1); // only the kid's own
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Use picture 1' }));
@@ -57,6 +57,30 @@ describe('Choose my cover', () => {
     const post = fetchMock.mock.calls.find(([u, i]) => u.startsWith('/api/pictures?target') && i.method === 'POST');
     expect(post[1].body).toBe(file);
     expect(screen.getByRole('heading', { name: 'Find a cover' })).toBeInTheDocument();
+  });
+
+  it('asks in its own dialog before taking a picture down', async () => {
+    const gallery = { target: 'abs:b1', chosen: null, everyone: null, can_choose_for_everyone: false,
+      pictures: [picture(B, { yours: true, can_remove: true })] };
+    const fetchMock = mockFetch({
+      'GET /api/auth/status': { user: kid },
+      'GET /api/items/b1': book,
+      'GET /api/pictures?target=abs%3Ab1': () => reply(200, gallery),
+      [`DELETE /api/pictures/${B}`]: { ok: true },
+    });
+    const browserAsk = vi.fn(() => true);
+    vi.stubGlobal('confirm', browserAsk);
+    render(<MemoryRouter initialEntries={['/cover/abs/b1']}><App /></MemoryRouter>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Take down picture 1' }));
+    expect(screen.getByRole('alertdialog', { name: 'Take this picture down?' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchMock.mock.calls.some(([, i]) => i && i.method === 'DELETE')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Take down picture 1' }));
+    await user.click(screen.getByRole('button', { name: 'Take down' }));
+    expect(await screen.findByText('Picture taken down.')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(browserAsk).not.toHaveBeenCalled();
   });
 });
 

@@ -42,6 +42,7 @@ class FakeAbs:
         self.old_server = False  # before 2.26: no keys in the answer
         self.end_all_on_password_change = False
         self.calls: list[tuple[str, str, dict]] = []
+        self.bookmarks: dict[str, list[dict]] = {}  # user id -> ABS bookmark objects
         self._n = itertools.count(1)
         self.library = FakeLibrary()
         self.transport = httpx.MockTransport(self.handle)
@@ -89,6 +90,7 @@ class FakeAbs:
                 "update": bool(self.library.can_update.get(user_id)),
             },
             "mediaProgress": [],
+            "bookmarks": [dict(b) for b in self.bookmarks.get(user_id, [])],
             "accessToken": access,
             "refreshToken": refresh,
         }
@@ -169,7 +171,50 @@ class FakeAbs:
         if path == "/api/users" or path.startswith("/api/users/"):
             return self._users_api(request, user_id)
 
+        if path.startswith("/api/me/item/") and "/bookmark" in path:
+            return self._bookmarks_api(request, user_id)
+
         return self.library.handle(request, user_id)
+
+    # --- bookmarks, as ABS's MeController does them --------------------------------
+
+    def _bookmarks_api(self, request: httpx.Request, user_id: str) -> httpx.Response:
+        parts = request.url.path.strip("/").split("/")  # api me item <id> bookmark [time]
+        item_id = parts[3]
+        if item_id not in self.library.items:
+            return httpx.Response(404)
+        mine = self.bookmarks.setdefault(user_id, [])
+        if request.method == "DELETE" and len(parts) == 6:
+            try:
+                at = float(parts[5])
+            except ValueError:
+                return httpx.Response(500)
+            if not any(b["libraryItemId"] == item_id and b["time"] == at for b in mine):
+                return httpx.Response(404, text="Bookmark not found")
+            self.bookmarks[user_id] = [
+                b for b in mine if not (b["libraryItemId"] == item_id and b["time"] == at)
+            ]
+            return httpx.Response(200)
+        if len(parts) != 5 or request.method not in ("POST", "PATCH"):
+            return httpx.Response(404)
+        body = json.loads(request.content or b"{}")
+        at, title = body.get("time"), body.get("title")
+        if not isinstance(at, (int, float)):
+            return httpx.Response(400, text="Invalid time")
+        if not title or not isinstance(title, str):
+            return httpx.Response(400, text="Invalid title")
+        same = next((b for b in mine if b["libraryItemId"] == item_id and b["time"] == at), None)
+        if request.method == "PATCH":
+            if same is None:
+                return httpx.Response(404)
+            same["title"] = title
+            return httpx.Response(200, json=same)
+        if same is not None:
+            same["title"] = title
+            return httpx.Response(200, json=same)
+        made = {"libraryItemId": item_id, "title": title, "time": at, "createdAt": int(time.time() * 1000)}
+        mine.append(made)
+        return httpx.Response(200, json=made)
 
     # --- ABS's user admin, as v2.38 does it ---------------------------------------
 

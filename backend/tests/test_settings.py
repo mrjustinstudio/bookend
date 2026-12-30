@@ -32,6 +32,7 @@ READER = {
     "layout": "pages",
     "comic_fit": "screen",
     "comic_direction": "auto",
+    "comic_spread": "auto",
 }
 
 
@@ -160,6 +161,7 @@ def test_reader_settings(root):
         ("layout", "flip", "Turning pages:"),
         ("comic_fit", "zoom", "Fit comic pages:"),
         ("comic_direction", "up", "Comic page order:"),
+        ("comic_spread", "three", "Comic pages at a time:"),
     ]:
         r = root.patch("/api/me/settings", json={"reader": {key: value}})
         assert r.status_code == 422 and r.json()["detail"].startswith(message), key

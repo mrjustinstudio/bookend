@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { moreItems, pickMore } from './testMenu.js';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import Matching from './pages/Matching.jsx';
 import Book from './pages/Book.jsx';
@@ -132,9 +133,10 @@ describe('the Matching page', () => {
     });
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Undo: matched Armada' }));
-    expect(screen.getByText(/Put back what matching filled in \(and take away a cover it added\)\?/)).toBeInTheDocument();
+    const ask = screen.getByRole('alertdialog', { name: 'Undo this change to Armada?' });
+    expect(ask).toHaveTextContent('What matching filled in goes back to how it was');
     expect(calls(fetchMock, 'POST', '/api/admin/matching/changes/7/undo')).toHaveLength(0);
-    await userEvent.click(screen.getByRole('button', { name: 'Yes, undo' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Put back what matching filled in.')).toBeInTheDocument();
     expect(calls(fetchMock, 'POST', '/api/admin/matching/changes/7/undo')).toHaveLength(1);
   });
@@ -226,7 +228,7 @@ describe('Match now on the book page', () => {
       'POST /api/admin/matching/books/item-solo': { outcome: 'done', message: 'Matched to B08G9PRS1K (score 100). Added 3 chapters.' },
     });
     renderBook({ is_admin: true });
-    await userEvent.click(await screen.findByRole('button', { name: 'Match now' }));
+    await pickMore('Match now');
     expect(await screen.findByText(/Matched to B08G9PRS1K \(score 100\)\. Added 3 chapters\./)).toBeInTheDocument();
     expect(calls(fetchMock, 'POST', '/api/admin/matching/books/item-solo')).toHaveLength(1);
     // The book is loaded again to show its new details.
@@ -239,7 +241,7 @@ describe('Match now on the book page', () => {
       'POST /api/admin/matching/books/item-solo': { outcome: 'look', message: 'Needs a look: Audible found nothing for this title and author.' },
     });
     renderBook({ is_admin: true });
-    await userEvent.click(await screen.findByRole('button', { name: 'Match now' }));
+    await pickMore('Match now');
     expect(await screen.findByRole('link', { name: 'Open Matching' })).toHaveAttribute('href', '/matching');
   });
 
@@ -249,7 +251,7 @@ describe('Match now on the book page', () => {
       'POST /api/admin/matching/books/item-solo': () => reply(502, { detail: 'Audible didn’t answer. Try again in a few minutes.' }),
     });
     renderBook({ is_admin: true });
-    await userEvent.click(await screen.findByRole('button', { name: 'Match now' }));
+    await pickMore('Match now');
     expect(await screen.findByRole('alert')).toHaveTextContent('Audible didn’t answer.');
   });
 
@@ -257,6 +259,6 @@ describe('Match now on the book page', () => {
     mockFetch({ 'GET /api/items/item-solo': BOOK });
     renderBook({ is_admin: false });
     expect(await screen.findByRole('heading', { name: 'The Lone File' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Match now' })).not.toBeInTheDocument();
+    expect(await moreItems()).not.toContain('Match now');
   });
 });

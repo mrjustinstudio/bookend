@@ -21,13 +21,14 @@ from ..db import get_session
 from ..models import Account, SignIn
 from ..services import signin, tv_link
 from ..services.abs import AbsAuthError, AbsBusyError, AbsError
+from ..words import keep, tr
 from .auth import forgive_try, start_try, try_succeeded
 from .common import abs_args, account_out
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth/tv", tags=["auth"])
 
-RAN_OUT = "That code isn't right, or it has run out. Check the code the TV shows now."
+RAN_OUT = keep("That code isn't right, or it has run out. Check the code the TV shows now.")
 
 
 class TvStart(BaseModel):
@@ -80,14 +81,14 @@ def poll(body: TvPoll, request: Request, db: Session = Depends(get_session)) -> 
     state, token = _links(request).collect(body.secret)
     if state == "waiting":
         return {"state": "waiting"}
-    gone = HTTPException(status_code=410, detail="This code has run out. The TV will show a new one.")
+    gone = HTTPException(status_code=410, detail=tr("This code has run out. The TV will show a new one."))
     if state == "gone" or token is None:
         raise gone
     row = db.scalar(select(SignIn).where(SignIn.token_hash == hash_token(token)))
     if row is None:  # signed out from the website before the TV came for it
         raise gone
     mark_checked(request, row)
-    return {"state": "linked", "token": token, "user": account_out(row.account)}
+    return {"state": "linked", "token": token, "user": account_out(row.account, db)}
 
 
 @router.post("/link")
@@ -100,20 +101,20 @@ def link(
     """Sign the TV showing this code in as the person linking it, after their password."""
     _end_lost_links(request, db)
     if not tv_link.tidy_code(body.code):
-        raise HTTPException(status_code=422, detail="Type the code the TV shows.")
+        raise HTTPException(status_code=422, detail=tr("Type the code the TV shows."))
     if not body.password:
-        raise HTTPException(status_code=422, detail="Type your password too.")
+        raise HTTPException(status_code=422, detail=tr("Type your password too."))
     start_try(request, account.username)
     waiting = _links(request).find(body.code)
     if waiting is None:
-        raise HTTPException(status_code=404, detail=RAN_OUT)
+        raise HTTPException(status_code=404, detail=tr(RAN_OUT))
     try:
         row, token = signin.sign_in(
             db, account.username, body.password, device=waiting.device, **abs_args(request)
         )
     except AbsAuthError:
         # 400, not 401: the person linking stays signed in.
-        raise HTTPException(status_code=400, detail="That password isn't right.") from None
+        raise HTTPException(status_code=400, detail=tr("That password isn't right.")) from None
     except AbsBusyError as e:
         forgive_try(request, account.username)
         raise HTTPException(status_code=429, detail=str(e)) from None
@@ -124,9 +125,9 @@ def link(
     if row.account_id != account.id:
         # Audiobookshelf knows that name as someone else now: don't link them.
         signin.sign_out(db, row, **abs_args(request))
-        raise HTTPException(status_code=409, detail="Sign out and in again, then link the TV.")
+        raise HTTPException(status_code=409, detail=tr("Sign out and in again, then link the TV."))
     if not _links(request).link(body.code, token, account.username):
         signin.sign_out(db, row, **abs_args(request))
-        raise HTTPException(status_code=404, detail=RAN_OUT)
+        raise HTTPException(status_code=404, detail=tr(RAN_OUT))
     log.info("%s linked a TV (%s) from %s", account.username, waiting.device, client_ip(request))
     return {"device": waiting.device}

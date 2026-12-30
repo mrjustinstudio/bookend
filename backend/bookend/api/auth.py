@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import urlbase
 from ..auth import (
     clear_session_cookie,
     client_ip,
@@ -27,6 +28,8 @@ from ..db import get_session
 from ..models import Account, SignIn
 from ..services import signin
 from ..services.abs import AbsAuthError, AbsBusyError, AbsError
+from ..words import tr, tr_n
+from .bounds import RowId
 from .common import abs_args, account_out, password_problem, signed_out
 
 log = logging.getLogger(__name__)
@@ -64,7 +67,11 @@ def start_try(request: Request, username: str | None) -> None:
         minutes = max(1, (wait + 59) // 60)
         raise HTTPException(
             status_code=429,
-            detail=f"Too many wrong passwords. Try again in {minutes} minute{'s' if minutes != 1 else ''}.",
+            detail=tr_n(
+                minutes,
+                "Too many wrong passwords. Try again in {n} minute.",
+                "Too many wrong passwords. Try again in {n} minutes.",
+            ),
             headers={"Retry-After": str(wait)},
         )
 
@@ -82,7 +89,7 @@ def forgive_try(request: Request, username: str | None) -> None:
 def status(request: Request, db: Session = Depends(get_session)) -> dict:
     row = sign_in_from_request(request, db)
     if row:
-        return {"user": account_out(row.account), "first_run": False}
+        return {"user": account_out(row.account, db), "first_run": False}
     # The sign-in page says who may sign in first on a new server.
     return {"user": None, "first_run": signin.first_run(db)}
 
@@ -94,13 +101,13 @@ def login(
     ip = client_ip(request)
     username = body.username.strip()
     if not username or not body.password:
-        raise HTTPException(status_code=422, detail="Type your user name and password.")
+        raise HTTPException(status_code=422, detail=tr("Type your user name and password."))
     start_try(request, username)
     try:
         row, token = signin.sign_in(db, username, body.password, device=body.device, **abs_args(request))
     except AbsAuthError:
         log.warning("Wrong user name or password from %s", ip)
-        raise HTTPException(status_code=401, detail="Wrong user name or password.") from None
+        raise HTTPException(status_code=401, detail=tr("Wrong user name or password.")) from None
     except signin.NotSetUpError as e:
         forgive_try(request, username)  # the password was right
         log.warning("%s tried to sign in before an admin set Bookend up", username)
@@ -115,7 +122,7 @@ def login(
     try_succeeded(request, username)
     mark_checked(request, row)
     set_session_cookie(response, request, token)
-    out = {"user": account_out(row.account)}
+    out = {"user": account_out(row.account, db)}
     if body.want_token:
         out["token"] = token
     return out
@@ -150,7 +157,7 @@ def me(
         account.abs_type = user["type"]
         account.can_download = user["can_download"]
         db.commit()
-    return {"user": account_out(account)}
+    return {"user": account_out(account, db)}
 
 
 @router.post("/password")
@@ -166,7 +173,7 @@ def change_password(
     if problem:
         raise HTTPException(status_code=422, detail=problem)
     if body.new_password == body.current_password:
-        raise HTTPException(status_code=422, detail="Pick a password different from the current one.")
+        raise HTTPException(status_code=422, detail=tr("Pick a password different from the current one."))
     start_try(request, account.username)
     try:
         others = signin.change_password(
@@ -184,7 +191,7 @@ def change_password(
         forgive_try(request, account.username)
         raise HTTPException(status_code=e.status if e.status == 403 else 502, detail=str(e)) from None
     try_succeeded(request, account.username)
-    return {"user": account_out(account), "signed_out_devices": others}
+    return {"user": account_out(account, db), "signed_out_devices": others}
 
 
 @router.get("/devices")
@@ -209,7 +216,7 @@ def devices(row: SignIn = Depends(current_sign_in), db: Session = Depends(get_se
 
 @router.post("/devices/{device_id}/sign-out")
 def sign_out_device(
-    device_id: int,
+    device_id: RowId,
     request: Request,
     response: Response,
     row: SignIn = Depends(current_sign_in),
@@ -218,7 +225,7 @@ def sign_out_device(
     """Sign one of your devices out, in Bookend and in Audiobookshelf."""
     target = db.get(SignIn, device_id)
     if target is None or target.account_id != row.account_id:
-        raise HTTPException(status_code=404, detail="That device isn't signed in any more.")
+        raise HTTPException(status_code=404, detail=tr("That device isn't signed in any more."))
     this = target.id == row.id
     request.app.state.abs_checks.pop(target.id, None)
     signin.sign_out(db, target, **abs_args(request))
@@ -266,13 +273,15 @@ def page_pass(request: Request, row: SignIn = Depends(current_sign_in)) -> dict:
     cookie scripts can't read."""
     token = _bearer(request)
     if token is None:
-        raise HTTPException(status_code=400, detail="Only the phone apps need a page pass.")
+        raise HTTPException(status_code=400, detail=tr("Only the phone apps need a page pass."))
     passes = _page_passes(request)
     now = time.monotonic()
     for k in [k for k, (_, until) in passes.items() if until <= now]:
         del passes[k]
     if len(passes) >= PAGE_PASS_MAX:
-        raise HTTPException(status_code=429, detail="Too many pages opening at once. Try again in a minute.")
+        raise HTTPException(
+            status_code=429, detail=tr("Too many pages opening at once. Try again in a minute.")
+        )
     code = secrets.token_urlsafe(32)
     passes[hash_token(code)] = (token, now + PAGE_PASS_SECONDS)
     return {"code": code, "expires_in": PAGE_PASS_SECONDS}
@@ -287,7 +296,7 @@ def open_page(
 ) -> Response:
     """Where a phone's page pass leads: sets the sign-in cookie (one page
     scripts can't read) and goes on to the page."""
-    gone = PlainTextResponse("This link has run out. Go back and open the page again.", status_code=401)
+    gone = PlainTextResponse(tr("This link has run out. Go back and open the page again."), status_code=401)
     if request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
         return gone
     entry = _page_passes(request).pop(hash_token(code), None)
@@ -296,6 +305,8 @@ def open_page(
     token = entry[0]
     if db.scalar(select(SignIn.id).where(SignIn.token_hash == hash_token(token))) is None:
         return gone
-    response = RedirectResponse(in_app_page(safe_page(next)), status_code=303)
+    # The phone asks from the root of Bookend (next=/reader/1); the browser
+    # needs the URL base in front.
+    response = RedirectResponse(urlbase.link(in_app_page(safe_page(next))), status_code=303)
     set_session_cookie(response, request, token)
     return response

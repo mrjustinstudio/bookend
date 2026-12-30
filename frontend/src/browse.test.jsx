@@ -59,7 +59,7 @@ describe('details you can open', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('link', { name: 'Ballantine' }));
     expect(await screen.findByRole('heading', { name: 'Ballantine' })).toBeInTheDocument();
-    expect(screen.getByText('2 books')).toBeInTheDocument();
+    expect(await screen.findByText('2 books')).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('In order of'), 'title');
     const order = () => screen.getAllByRole('link').map((a) => a.getAttribute('href')).filter((h) => h.startsWith('/book/'));
     await vi.waitFor(() => expect(order()).toEqual(['/book/b2', '/book/b1']));

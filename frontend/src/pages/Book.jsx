@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../api.js';
+import { t, tp } from '../i18n.js';
 import { Cover, FORMATS, ProgressBar } from '../components/BookCard.jsx';
 import ChapterFinder from '../components/ChapterFinder.jsx';
 import FixBook from '../components/FixBook.jsx';
@@ -8,12 +9,14 @@ import ReportProblem from '../components/ReportProblem.jsx';
 import AddToCollection from '../components/AddToCollection.jsx';
 import { useSendToKindle } from '../components/Kindle.jsx';
 import { Spinner } from '../components/Searching.jsx';
+import MoreMenu from '../components/MoreMenu.jsx';
 import {
   ChaptersIcon, CheckIcon, CheckedIcon, CollectIcon, PictureIcon, EbookIcon, FixIcon, FlagIcon, MatchIcon, PlayIcon,
 } from '../components/icons.jsx';
 import { browsePath, currentChapter, detailParts, formatClock, formatDuration, plainText, progressLabel } from '../format.js';
 import { usePlayer } from '../player/PlayerContext.jsx';
 import { Shelf } from './Home.jsx';
+import { Loading, Problem } from '../components/States.jsx';
 
 // Longer than this, a description shows its first lines and a More button.
 const LONG_DESCRIPTION = 400;
@@ -21,10 +24,10 @@ const LONG_DESCRIPTION = 400;
 // One copy of the book, in words: "Ebook (EPUB) · eBooks · English".
 export function versionLabel(v) {
   const kind = v.has_audio
-    ? `Audiobook, ${formatDuration(v.duration)}`
+    ? t('Audiobook, {length}', { length: formatDuration(v.duration) })
     : v.ebook_format
-      ? `Ebook (${v.ebook_format.toUpperCase()})`
-      : 'Book';
+      ? t('Ebook ({format})', { format: v.ebook_format.toUpperCase() })
+      : t('Book');
   return [kind, v.library, v.language].filter(Boolean).join(' · ');
 }
 
@@ -39,17 +42,17 @@ function Versions({ id, versions, onPick }) {
   return (
     <fieldset className="max-w-xl space-y-1">
       <legend className="text-sm text-zinc-400">
-        The library has this book {versions.length} ways. Pick the one to read or listen to:
+        {tp(versions.length, 'The library has this book {n} way. Pick the one to read or listen to:', 'The library has this book {n} ways. Pick the one to read or listen to:')}
       </legend>
       {versions.map((v) => {
         const Icon = (FORMATS[v.has_audio ? 'audiobook' : 'ebook'] || {}).Icon;
         return (
           <label key={v.id}
-            className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm ${v.id === id ? 'bg-zinc-800 text-white' : 'text-zinc-300 hover:bg-zinc-900'}`}>
+            className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm ${v.id === id ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-300 hover:bg-zinc-900'}`}>
             <input type="radio" name="version" className="check" checked={v.id === id} onChange={() => pick(v)} />
             {Icon && <Icon size={16} />}
             <span>{versionLabel(v)}</span>
-            {v.chosen && <span className="text-xs text-sky-400">Your pick</span>}
+            {v.chosen && <span className="text-xs text-sky-400">{t('Your pick')}</span>}
           </label>
         );
       })}
@@ -70,6 +73,7 @@ export default function Book({ user }) {
   const { id } = useParams();
   const [book, setBook] = useState(null);
   const [error, setError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [finding, setFinding] = useState(false);
   const [matching, setMatching] = useState(false);
@@ -79,17 +83,21 @@ export default function Book({ user }) {
   const [versions, setVersions] = useState([]);
   const [reporting, setReporting] = useState(false);
   const [collecting, setCollecting] = useState(false);
-  // Send to Kindle: a button for the row below and what it says.
+  // Send to Kindle: an item for the "…" menu, and what it says.
   const kindle = useSendToKindle(book, user);
-  // From the Reports page's Fix button: /book/:id?fix=1 opens Fix this book.
+  // From the Problems page's Fix button: /book/:id?fix=1 opens Fix this book.
   const [params] = useSearchParams();
   const fixAsked = params.get('fix') === '1';
   const [fixing, setFixing] = useState(fixAsked);
   const [playerState, player] = usePlayer();
   const navigate = useNavigate();
 
-  useEffect(() => {
+  // Another book (or the Fix button's link) starts the page afresh.
+  const [shown, setShown] = useState({ id, fixAsked });
+  if (shown.id !== id || shown.fixAsked !== fixAsked) {
+    setShown({ id, fixAsked });
     setBook(null);
+    setLoadError(null);
     setFinding(false);
     setMatchNote(null);
     setMore(false);
@@ -98,9 +106,12 @@ export default function Book({ user }) {
     setReporting(false);
     setCollecting(false);
     setFixing(fixAsked);
+  }
+
+  useEffect(() => {
     api(`/items/${id}`)
       .then(setBook)
-      .catch((e) => setError(e.message));
+      .catch((e) => setLoadError(e));
     // Other books in its series and by its authors; the page works without them.
     api(`/items/${id}/related`)
       .then((rows) => setRelated(Array.isArray(rows) ? rows : []))
@@ -151,10 +162,11 @@ export default function Book({ user }) {
     }
   };
 
-  if (error && !book) return <p role="alert" className="text-sm text-red-400">{error}</p>;
-  if (!book) return <p className="text-sm text-zinc-400">Loading…</p>;
+  if (loadError && !book) return <Problem error={loadError} />;
+  if (!book) return <Loading shape="title" />;
 
   const finished = book.progress && book.progress.finished;
+  const admin = Boolean(user && user.is_admin);
   const here = playerState.session && playerState.session.item_id === book.id;
   const started = book.progress && book.progress.current_time > 0 && !finished;
   const listen = () => {
@@ -175,10 +187,10 @@ export default function Book({ user }) {
           <Cover src={book.cover} title={book.title} width={800} />
         </div>
         <div className="space-y-2">
-          <h2 className="text-2xl font-semibold">{book.title}</h2>
+          <h1 className="text-2xl font-semibold">{book.title}</h1>
           {book.subtitle && <p className="text-zinc-400">{book.subtitle}</p>}
           {book.authors.length > 0 && (
-            <People label="by">
+            <People label={t('by')}>
               {book.authors.map((a, i) => (
                 <span key={a.id || a.name}>
                   {i > 0 && ', '}
@@ -188,7 +200,7 @@ export default function Book({ user }) {
             </People>
           )}
           {book.narrators.length > 0 && (
-            <People label="Read by">
+            <People label={t('Read by')}>
               {book.narrators.map((n, i) => (
                 <span key={n}>
                   {i > 0 && ', '}
@@ -198,7 +210,7 @@ export default function Book({ user }) {
             </People>
           )}
           {book.series_list.length > 0 && (
-            <People label="Series">
+            <People label={t('Series')}>
               {book.series_list.map((s, i) => (
                 <span key={s.id}>
                   {i > 0 && ', '}
@@ -211,8 +223,8 @@ export default function Book({ user }) {
           )}
           <p className="text-sm text-zinc-400">
             {[
-              book.has_audio && `Audiobook, ${formatDuration(book.duration)}`,
-              book.ebook && `Ebook (${(book.ebook.format || '').toUpperCase()})`,
+              book.has_audio && t('Audiobook, {length}', { length: formatDuration(book.duration) }),
+              book.ebook && t('Ebook ({format})', { format: (book.ebook.format || '').toUpperCase() }),
               book.published_year,
             ]
               .filter(Boolean)
@@ -221,55 +233,44 @@ export default function Book({ user }) {
           {label && <p className="text-sm text-sky-400">{label}</p>}
           <div className="max-w-xs"><ProgressBar progress={book.progress} /></div>
           {versions.length > 1 && <Versions id={book.id} versions={versions} onPick={remember} />}
-          {/* Buttons in rows of equal widths, edge to edge, each with an icon. */}
-          <div data-testid="book-actions" className="action-row pt-2">
+          {/* One row (DESIGN-RULES C5): the main action, up to three quiet
+              buttons, then "…" for the rest. It wraps on a phone. */}
+          <div data-testid="book-actions" className="flex flex-wrap gap-2 pt-2">
             {book.has_audio && (
               <button className="btn gap-2" onClick={listen}>
-                <PlayIcon />{here ? 'Open the player' : started ? 'Resume' : 'Play'}
+                <PlayIcon />{here ? t('Open the player') : started ? t('Resume') : t('Play')}
               </button>
             )}
             {book.ebook && book.ebook.readable && (
               <Link className={`${book.has_audio ? 'btn-quiet' : 'btn'} gap-2`} to={`/read/${book.id}`} onClick={() => remember(book.id)}>
-                <EbookIcon size={20} />{book.progress && book.progress.ebook_location ? 'Keep reading' : 'Read'}
+                <EbookIcon size={20} />{book.progress && book.progress.ebook_location ? t('Keep reading') : t('Read')}
               </Link>
             )}
             <button className="btn-quiet gap-2" disabled={busy} onClick={() => setFinished(!finished)}>
-              {finished ? <CheckedIcon /> : <CheckIcon />}{finished ? 'Mark not finished' : 'Mark finished'}
+              {finished ? <CheckedIcon /> : <CheckIcon />}{finished ? t('Mark not finished') : t('Mark finished')}
             </button>
-          </div>
-          <div data-testid="more-actions" className="action-row">
             <button className="btn-quiet gap-2" aria-expanded={collecting} onClick={() => setCollecting(!collecting)}>
-              <CollectIcon />Add to a collection
+              <CollectIcon />{t('Add to a collection')}
             </button>
-            <Link className="btn-quiet gap-2" to={`/cover/abs/${book.id}`}>
-              <PictureIcon />Choose my cover
-            </Link>
-            {user && user.is_admin && (
-              <button className="btn-quiet gap-2" aria-expanded={fixing} onClick={() => setFixing(!fixing)}>
-                <FixIcon />Fix this book
-              </button>
-            )}
-            {kindle.button}
-            <button className="btn-quiet gap-2" aria-expanded={reporting} onClick={() => setReporting(!reporting)}>
-              <FlagIcon />Report a problem
-            </button>
-            {user && user.is_admin && book.has_audio && (
-              <button className="btn-quiet gap-2" disabled={matching} onClick={matchNow}>
-                {matching ? <><Spinner />Matching…</> : <><MatchIcon />Match now</>}
-              </button>
-            )}
-            {user && user.is_admin && book.has_audio && (
-              <button className="btn-quiet gap-2" aria-expanded={finding} onClick={() => setFinding(!finding)}>
-                <ChaptersIcon />Find chapters
-              </button>
-            )}
+            <MoreMenu id="book-more" items={[
+              { label: t('Choose my cover'), icon: <PictureIcon />, to: `/cover/abs/${book.id}` },
+              kindle.item,
+              { label: t('Report a problem'), icon: <FlagIcon />, onSelect: () => setReporting(true) },
+              admin && { heading: t('Admin') },
+              admin && { label: t('Fix this book'), icon: <FixIcon />, onSelect: () => setFixing(true) },
+              admin && book.has_audio && {
+                label: matching ? t('Matching…') : t('Match now'), icon: matching ? <Spinner /> : <MatchIcon />,
+                onSelect: matchNow, disabled: matching,
+              },
+              admin && book.has_audio && { label: t('Find chapters'), icon: <ChaptersIcon />, onSelect: () => setFinding(true) },
+            ]} />
           </div>
           {kindle.note}
-          {matching && <p role="status" className="text-sm text-zinc-400">Looking for this book on Audible…</p>}
+          {matching && <p role="status" className="text-sm text-zinc-400">{t('Looking for this book on Audible…')}</p>}
           {matchNote && (
             <p role="status" className={`max-w-xl text-sm ${matchNote.look ? 'text-amber-400' : 'text-emerald-400'}`}>
               {matchNote.text}{' '}
-              {matchNote.look && <Link className="underline hover:text-sky-400" to="/matching">Open Matching</Link>}
+              {matchNote.look && <Link className="underline hover:text-sky-400" to="/matching">{t('Open Matching')}</Link>}
             </p>
           )}
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
@@ -284,26 +285,26 @@ export default function Book({ user }) {
         </div>
       )}
       {description && (
-        <section className="max-w-3xl space-y-1" aria-label="Description">
+        <section className="max-w-3xl space-y-1" aria-label={t('Description')}>
           <p className={`whitespace-pre-line text-sm leading-relaxed text-zinc-300 ${long && !more ? 'line-clamp-6' : ''}`}>
             {description}
           </p>
           {long && (
             <button type="button" className="text-sm text-sky-400 hover:underline" aria-expanded={more}
               onClick={() => setMore(!more)}>
-              {more ? 'Less' : 'More'}
+              {more ? t('Less') : t('More')}
             </button>
           )}
-          {book.description_source && <p className="text-xs text-zinc-500">Description from {book.description_source}</p>}
+          {book.description_source && <p className="text-xs text-zinc-500">{t('Description from {source}', { source: book.description_source })}</p>}
         </section>
       )}
       {details.length > 0 && (
         <section className="max-w-3xl space-y-2">
-          <h3 className="font-medium">Details</h3>
+          <h2 className="font-medium">{t('Details')}</h2>
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
             {details.map(([name, parts]) => (
               <div key={name} className="contents">
-                <dt className="text-zinc-500">{name}</dt>
+                <dt className="text-zinc-500">{t(name)}</dt>
                 <dd className="text-zinc-300">
                   {parts.map((p, i) => (
                     <span key={`${p.text}-${i}`}>
@@ -323,8 +324,8 @@ export default function Book({ user }) {
       {book.chapters.length > 0 && (
         <details className="card max-w-3xl">
           <summary className="cursor-pointer font-medium">
-            Chapters ({book.chapters.length})
-            {now >= 0 && <span className="font-normal text-zinc-400"> · now in {book.chapters[now].title}</span>}
+            {t('Chapters ({n})', { n: book.chapters.length })}
+            {now >= 0 && <span className="font-normal text-zinc-400"> · {t('now in {chapter}', { chapter: book.chapters[now].title })}</span>}
           </summary>
           <ol className="mt-3 space-y-1 text-sm">
             {book.chapters.map((c, i) => (
@@ -332,7 +333,7 @@ export default function Book({ user }) {
                 className={`flex justify-between gap-4 border-b border-zinc-800 py-1 ${i === now ? 'text-sky-400' : ''}`}>
                 <span>
                   {c.title}
-                  {i === now && <span className="ml-2 text-xs">You're here</span>}
+                  {i === now && <span className="ml-2 text-xs">{t("You're here")}</span>}
                 </span>
                 <span className={i === now ? '' : 'text-zinc-500'}>{formatClock(c.start)}</span>
               </li>

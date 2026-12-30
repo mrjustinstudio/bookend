@@ -14,6 +14,8 @@ from typing import Any
 
 import httpx
 
+from ..words import tr
+
 log = logging.getLogger(__name__)
 
 TIMEOUT = 20.0
@@ -25,8 +27,8 @@ MANGA, COMIC, BOOK, IMAGE, LIGHT_NOVEL, COMIC_VINE = 0, 1, 2, 3, 4, 5
 # which come from Audiobookshelf instead.
 COMIC_TYPES = {MANGA, COMIC, IMAGE, COMIC_VINE}
 
-# Kavita's numbers for "library is", and the sort orders Bookend offers.
-LIBRARY_FIELD, EQUAL, AND = 19, 0, 1
+# Kavita's numbers for "library is", "age rating is", and the sort orders Bookend offers.
+LIBRARY_FIELD, AGE_RATING_FIELD, EQUAL, AND = 19, 4, 0, 1
 SORTS = {"name": (1, True), "added": (2, False), "read": (7, False)}
 LOOSE = -100000  # a volume or chapter with no number
 SPECIAL_VOLUME = 100000
@@ -41,7 +43,7 @@ class KavitaError(Exception):
 class KavitaClient:
     def __init__(self, url: str, key: str, *, transport: httpx.BaseTransport | None = None):
         if not url.startswith(("http://", "https://")):
-            raise KavitaError("Bookend doesn't know where Kavita is yet (BOOKEND_KAVITA_URL).")
+            raise KavitaError(tr("Bookend doesn't know where Kavita is yet (BOOKEND_KAVITA_URL)."))
         self.url = url.rstrip("/")
         self._key = key
         self._http = httpx.Client(
@@ -67,16 +69,16 @@ class KavitaClient:
                 method, path, json=json_body, params=params, timeout=timeout or httpx.USE_CLIENT_DEFAULT
             )
         except httpx.TimeoutException as e:
-            raise KavitaError("Kavita didn't answer in time.") from e
+            raise KavitaError(tr("Kavita didn't answer in time.")) from e
         except httpx.HTTPError as e:
             log.warning("Can't reach Kavita at %s: %s", self.url, e)
-            raise KavitaError("Can't reach Kavita.") from e
+            raise KavitaError(tr("Can't reach Kavita.")) from e
         if r.status_code == 401:
             raise KavitaError(
-                "Kavita turned down Bookend's key. An admin can check it in Settings, under Connections.", 401
+                tr("Kavita turned down Bookend's key. An admin can check it under Admin, Connections."), 401
             )
         if r.status_code >= 400:
-            raise KavitaError(f"Kavita answered {r.status_code}.", r.status_code)
+            raise KavitaError(tr("Kavita answered {status}.", status=r.status_code), r.status_code)
         return r
 
     @staticmethod
@@ -84,7 +86,7 @@ class KavitaClient:
         try:
             return r.json()
         except ValueError as e:
-            raise KavitaError("Kavita sent something that isn't JSON (is the address right?).") from e
+            raise KavitaError(tr("Kavita sent something that isn't JSON (is the address right?).")) from e
 
     def get(self, path: str, **params) -> Any:
         return self._json(self._call("GET", path, params=params or None))
@@ -97,7 +99,7 @@ class KavitaClient:
         r = self._call("GET", path, params={**params, "apiKey": self._key}, timeout=PAGE_TIMEOUT)
         kind = r.headers.get("content-type", "image/jpeg").split(";")[0]
         if not kind.startswith("image/"):
-            raise KavitaError("Kavita sent something that isn't a picture.", 502)
+            raise KavitaError(tr("Kavita sent something that isn't a picture."), 502)
         return r.content, kind
 
     # --- what Bookend asks -----------------------------------------------------
@@ -105,10 +107,17 @@ class KavitaClient:
     def libraries(self) -> list[dict]:
         return self.get("/api/Library/libraries") or []
 
-    def series_page(self, library_id: int, *, sort: str, page: int, size: int) -> tuple[list[dict], dict]:
+    def series_page(
+        self, library_id: int, *, sort: str, page: int, size: int, age_rating: int | None = None
+    ) -> tuple[list[dict], dict]:
+        """One page of a library's series (with ``age_rating``: only the
+        series Kavita gives that age rating)."""
         field, ascending = SORTS[sort]
+        statements = [{"comparison": EQUAL, "field": LIBRARY_FIELD, "value": str(library_id)}]
+        if age_rating is not None:
+            statements.append({"comparison": EQUAL, "field": AGE_RATING_FIELD, "value": str(int(age_rating))})
         body = {
-            "statements": [{"comparison": EQUAL, "field": LIBRARY_FIELD, "value": str(library_id)}],
+            "statements": statements,
             "combination": AND,
             "sortOptions": {"sortField": field, "isAscending": ascending},
             "limitTo": 0,
@@ -146,6 +155,10 @@ class KavitaClient:
     def series(self, series_id: int) -> dict:
         return self.get(f"/api/Series/{series_id}") or {}
 
+    def series_metadata(self, series_id: int) -> dict:
+        """Genres, tags, age rating and the rest, as {"genres": [{"id", "title"}], ...}."""
+        return self.get("/api/Series/metadata", seriesId=series_id) or {}
+
     def volumes(self, series_id: int) -> list[dict]:
         return self.get("/api/Series/volumes", seriesId=series_id) or []
 
@@ -163,5 +176,5 @@ def check_key(url: str, key: str, transport: Any = None) -> str:
         libraries = kavita.libraries()
     comics = [lib["name"] for lib in libraries if lib.get("type") in COMIC_TYPES]
     if not comics:
-        return "Works, but this key's Kavita user can't see any comics libraries."
-    return f"Works. Comics libraries: {', '.join(comics)}."
+        return tr("Works, but this key's Kavita user can't see any comics libraries.")
+    return tr("Works. Comics libraries: {names}.", names=", ".join(comics))

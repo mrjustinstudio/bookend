@@ -40,6 +40,8 @@ def test_a_fire_film_comes_whole_or_in_pieces(kid, film):
     assert whole.headers["accept-ranges"] == "bytes"
     assert whole.headers["cache-control"] == "private, max-age=86400"
     assert whole.content == FILM
+    asked = kid.head("/api/tv/fires/pixel")
+    assert asked.status_code == 200 and asked.headers["content-length"] == str(len(FILM))
     piece = kid.get("/api/tv/fires/pixel", headers={"Range": "bytes=100-199"})
     assert piece.status_code == 206
     assert piece.headers["content-range"] == f"bytes 100-199/{len(FILM)}"

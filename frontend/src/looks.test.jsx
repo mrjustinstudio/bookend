@@ -143,7 +143,8 @@ describe('the reading settings (the gear)', () => {
     await user.click(screen.getByRole('button', { name: 'Reading settings' }));
     const panel = screen.getByRole('group', { name: 'Reading settings' });
     await user.click(within(panel).getByRole('radio', { name: 'The width' }));
-    await user.click(within(panel).getByRole('radio', { name: 'Right to left' }));
+    await user.click(within(within(panel).getByRole('radiogroup', { name: 'Page order' })).getByRole('radio', { name: 'Right to left' }));
+    expect(within(panel).getByRole('radiogroup', { name: 'This series' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Page 1' })).toHaveClass('w-full');
     await vi.waitFor(() => expect(patches(fetchMock)).toEqual([{ reader: { comic_fit: 'width', comic_direction: 'rtl' } }]),
       { timeout: 3000 });
@@ -154,7 +155,7 @@ describe('the reading settings (the gear)', () => {
     const pageBox = screen.getByTestId('comic-page');
     vi.spyOn(pageBox, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 300, height: 400 });
     fireEvent.click(pageBox, { clientX: 150, clientY: 200 });
-    expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
+    expect(await screen.findByText('Page 1 of 3')).toBeInTheDocument();
     // And the top bar's own Full screen button.
     await user.click(screen.getByRole('button', { name: 'Full screen' }));
     expect(screen.queryByText('Page 1 of 3')).not.toBeInTheDocument();
@@ -213,15 +214,16 @@ describe('the account badge', () => {
     const badge = screen.getByRole('button', { name: 'Account: reader' });
     expect(badge).toHaveTextContent('R');
     await user.click(badge);
-    expect(screen.getByRole('group', { name: 'Account' })).toHaveTextContent('reader');
+    expect(screen.getByRole('menu', { name: 'Account' })).toBeInTheDocument();
+    expect(screen.getByText('reader')).toBeInTheDocument();
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('group', { name: 'Account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menu', { name: 'Account' })).not.toBeInTheDocument();
     expect(badge).toHaveFocus();
     await user.click(badge);
     await user.click(screen.getByText('Outside'));
-    expect(screen.queryByRole('group', { name: 'Account' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menu', { name: 'Account' })).not.toBeInTheDocument();
     await user.click(badge);
-    await user.click(screen.getByRole('button', { name: 'Sign out' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
@@ -229,7 +231,7 @@ describe('the account badge', () => {
     renderMenu();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Account: reader' }));
-    await user.click(screen.getByRole('link', { name: 'Link a TV' }));
-    expect(screen.queryByRole('group', { name: 'Account' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Link a TV' }));
+    expect(screen.queryByRole('menu', { name: 'Account' })).not.toBeInTheDocument();
   });
 });

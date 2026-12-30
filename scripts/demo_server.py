@@ -9,8 +9,12 @@ temporary data folder. Nothing leaves this computer, and nothing is kept.
     python ../scripts/demo_server.py            # then open http://127.0.0.1:7991
 
 Sign in as "Robin" with the password "root password 1" (an Audiobookshelf root
-user in the stand-in). Playing and reading need real files, so they don't work
-here; browsing does. Build the website first (cd frontend && npm run build).
+user in the stand-in). Comics come from the tests' stand-in Kavita, with drawn
+pages (every seventh one wide, like a spread), so the comic reader works.
+Music comes from the tests' stand-in Navidrome, and podcasts from the stand-in
+Audiobookshelf. Every audiobook, episode and song plays the same three minutes
+of silence, so the player works too; ebooks other than the checks' trap book
+have no file. Build the website first (cd frontend && npm run build).
 """
 
 from __future__ import annotations
@@ -21,6 +25,8 @@ import os
 import re
 import sys
 import tempfile
+import wave
+import zipfile
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent / "backend"
@@ -33,8 +39,13 @@ import httpx  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 from tests.fake_abs import FakeAbs  # noqa: E402
+from tests.fake_kavita import KEY as KAVITA_KEY  # noqa: E402
 from tests.fake_kavita import FakeKavita  # noqa: E402
 from tests.fake_library import AUDIO, EBOOKS, _book  # noqa: E402
+from tests.fake_navidrome import PASSWORD as MUSIC_PASSWORD  # noqa: E402
+from tests.fake_navidrome import URL as MUSIC_URL  # noqa: E402
+from tests.fake_navidrome import USER as MUSIC_USER  # noqa: E402
+from tests.fake_navidrome import FakeNavidrome  # noqa: E402
 
 DAY = 86_400_000
 NOW = 1_766_800_000_000
@@ -196,7 +207,107 @@ def library() -> dict[str, dict]:
         md["description"] = f"A made-up book for Bookend's demo library: {title}, by {author}."
         item["addedAt"] = item["updatedAt"] = NOW - n * DAY
         items[item_id] = item
+    if os.environ.get("BOOKEND_DEMO_HOSTILE") == "1":
+        items.update(hostile(len(items)))
     return items
+
+
+# For the quality checks only (BOOKEND_DEMO_HOSTILE=1, .github/scripts/start_copy.sh):
+# a book whose title, author and description are HTML, as a file's own
+# details or a podcast feed could be. The website must show them as text and
+# run none of it. Never in screenshots.
+HOSTILE_TITLE = '<img src=x onerror="alert(1)"> Script Kitty'
+
+
+def hostile(n: int) -> dict[str, dict]:
+    item = _book(
+        "demo-hostile",
+        AUDIO,
+        HOSTILE_TITLE,
+        ("author-hostile", '<svg onload="alert(2)"> Ann Onload'),
+        tracks=1,
+        duration=3600,
+        ebook=None,
+        series=None,
+    )
+    md = item["media"]["metadata"]
+    md["narrators"] = ["<script>alert(3)</script>"]
+    md["publisher"] = "Lantern & Pine"
+    md["genres"] = ["Fiction"]
+    md["description"] = (
+        "<p>Made up. <b>Bold</b> stays, the rest goes: <script>alert(4)</script>"
+        '<a href="javascript:alert(5)">a bad link</a> <img src=x onerror="alert(6)">'
+        '<iframe src="https://example.com"></iframe></p>'
+    )
+    item["addedAt"] = item["updatedAt"] = NOW - n * DAY
+    trap = _book(
+        HOSTILE_EBOOK,
+        EBOOKS,
+        "The Booby-Trapped Book",
+        ("author-hostile", "Ann Onload"),
+        tracks=0,
+        ebook="epub",
+        series=None,
+    )
+    trap["media"]["metadata"]["genres"] = ["Fiction"]
+    trap["addedAt"] = trap["updatedAt"] = NOW - (n + 1) * DAY
+    return {"demo-hostile": item, HOSTILE_EBOOK: trap}
+
+
+# An ebook whose pages try to run scripts (a script file, inline scripts,
+# on...= attributes, javascript: links) and link to another site: the reader
+# must show its words and run none of it (frontend/src/reader/safety.js). Its
+# page also has a style block and a style attribute, which Bookend's page rules
+# would refuse inline: the reader must still show both (foliate/restyle.js).
+HOSTILE_EBOOK = "demo-hostile-ebook"
+_CHAPTER = """<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<head><title>One</title><script src="trap.js"></script>
+<script>parent.document.title = "RAN A SCRIPT";</script>
+<style>#words { border-left: 3px solid; }</style></head>
+<body onload="parent.document.title = 'RAN ONLOAD'">
+<h1>Chapter one</h1>
+<p id="words" onclick="parent.document.title = 'RAN ONCLICK'">The words of chapter one are here.</p>
+<p id="tinted" style="border-right: 5px solid">A styled line.</p>
+<p><a id="bad" href="javascript:parent.document.title='RAN A LINK'">a bad link</a>
+<a id="outside" href="https://example.com/">a link to another site</a></p>
+<p><img src="nothing.png" alt="" onerror="parent.document.title = 'RAN ONERROR'"/></p>
+<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" onload="parent.document.title = 'RAN SVG'"><rect width="10" height="10"/></svg>
+</body></html>
+"""
+
+
+def hostile_epub() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        z.writestr(
+            "META-INF/container.xml",
+            '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+            '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>'
+            "</rootfiles></container>",
+        )
+        z.writestr(
+            "OEBPS/content.opf",
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
+            '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">demo-trap</dc:identifier>'
+            "<dc:title>The Booby-Trapped Book</dc:title><dc:language>en</dc:language>"
+            '<meta property="dcterms:modified">2026-12-30T00:00:00Z</meta></metadata>'
+            '<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+            '<item id="one" href="one.xhtml" media-type="application/xhtml+xml" properties="scripted"/>'
+            '<item id="trap" href="trap.js" media-type="application/javascript"/></manifest>'
+            '<spine><itemref idref="one"/></spine></package>',
+        )
+        z.writestr(
+            "OEBPS/nav.xhtml",
+            '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" '
+            'xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body>'
+            '<nav epub:type="toc"><ol><li><a href="one.xhtml">Chapter one</a></li></ol></nav></body></html>',
+        )
+        z.writestr("OEBPS/one.xhtml", _CHAPTER)
+        z.writestr("OEBPS/trap.js", 'parent.document.title = "RAN A SCRIPT FILE";')
+    return buf.getvalue()
 
 
 def progress() -> dict[str, dict]:
@@ -247,9 +358,17 @@ def _wrap(draw, text: str, font, width: int) -> list[str]:
     return [*lines, line]
 
 
+def _plain_cover() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (600, 600), "#334155").save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
 def cover(item_id: str) -> bytes:
     """A plain drawn cover: two colours, the title and the author."""
-    book = next(b for b in BOOKS if b[0] == item_id)
+    book = next((b for b in BOOKS if b[0] == item_id), None)
+    if book is None:  # the checks' HTML-named book: a plain cover, no words
+        return _plain_cover()
     title, author, (dark, light) = book[2], book[3], book[8]
     w, h = (600, 600) if book[1] == AUDIO else (600, 900)
     img = Image.new("RGB", (w, h), dark)
@@ -269,11 +388,166 @@ def cover(item_id: str) -> bytes:
 
 
 COVER = re.compile(r"^/api/items/([^/]+)/cover$")
+FILE = re.compile(r"^/api/items/([^/]+)/file/([^/]+)$")
+
+
+def square_cover(title: str, byline: str, dark: str, light: str) -> bytes:
+    """A drawn square cover for a podcast, an album or an artist."""
+    img = Image.new("RGB", (600, 600), dark)
+    draw = ImageDraw.Draw(img)
+    draw.ellipse((330, 330, 640, 640), fill=light)
+    big, small = _font(54, bold=True), _font(30)
+    y = 60
+    for line in _wrap(draw, title, big, 510):
+        draw.text((45, y), line, font=big, fill=light)
+        y += 66
+    draw.text((45, y + 20), byline, font=small, fill=light)
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=88)
+    return out.getvalue()
+
+
+SHADES = [("#1f3b4d", "#f2c14e"), ("#3b2a4d", "#a9d6e5"), ("#26453a", "#f4a261"), ("#4a2b2b", "#e9d8a6")]
+
+
+def _silence(seconds: int = 180, rate: int = 8000) -> bytes:
+    """Three minutes of silence as a WAV file, which every browser plays."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(1)  # 8-bit, where 128 is silence
+        w.setframerate(rate)
+        w.writeframes(bytes([128]) * seconds * rate)
+    return out.getvalue()
+
+
+SILENCE = _silence()
+
+
+def silence(request: httpx.Request) -> httpx.Response:
+    """The silence, with byte ranges the way Audiobookshelf and Navidrome send audio."""
+    headers = {"content-type": "audio/wav", "accept-ranges": "bytes"}
+    wanted = re.fullmatch(r"bytes=(\d+)-(\d*)", request.headers.get("range", ""))
+    if not wanted:
+        return httpx.Response(200, content=SILENCE, headers=headers)
+    first = int(wanted.group(1))
+    last = min(int(wanted.group(2) or len(SILENCE) - 1), len(SILENCE) - 1)
+    if first >= len(SILENCE):
+        return httpx.Response(416, headers={"content-range": f"bytes */{len(SILENCE)}"})
+    headers["content-range"] = f"bytes {first}-{last}/{len(SILENCE)}"
+    return httpx.Response(206, content=SILENCE[first : last + 1], headers=headers)
+
+
+def music_transport(navidrome: FakeNavidrome) -> httpx.MockTransport:
+    """The stand-in Navidrome, with drawn covers and silence that plays."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        response = navidrome.handle(request)
+        view = request.url.path.rsplit("/", 1)[-1].removesuffix(".view")
+        if response.status_code not in (200, 206):
+            return response
+        if view == "stream":
+            return silence(request)
+        if view == "getCoverArt":
+            art = request.url.params.get("id", "")
+            title, byline = "", ""
+            if art in navidrome.albums:
+                title, byline = navidrome.albums[art]["name"], navidrome.albums[art]["artist"]
+            elif art in navidrome.artists:
+                title = navidrome.artists[art]["name"]
+            elif art in navidrome.playlists:
+                title, byline = navidrome.playlists[art]["name"], "Playlist"
+            dark, light = SHADES[sum(map(ord, art)) % len(SHADES)]
+            return httpx.Response(
+                200, content=square_cover(title, byline, dark, light), headers={"content-type": "image/jpeg"}
+            )
+        return response
+
+    return httpx.MockTransport(handle)
+
+
+def comic_page(page: int) -> bytes:
+    """A drawn comic page: panels and its number. Every seventh is wide."""
+    w, h = (1600, 1200) if page % 7 == 6 else (800, 1200)
+    shades = [("#22313f", "#f4d35e"), ("#3d2c48", "#9ad1d4"), ("#2d4739", "#f7a072"), ("#4a2c2a", "#e9d8a6")]
+    dark, light = shades[page % len(shades)]
+    img = Image.new("RGB", (w, h), "#f5f1e8")
+    draw = ImageDraw.Draw(img)
+    pad, gap = 40, 24
+    rows = [(pad, 420), (420 + gap, 760), (760 + gap, h - pad)]
+    for i, (top, bottom) in enumerate(rows):
+        cols = 1 if i == 1 else 2
+        width = (w - 2 * pad - (cols - 1) * gap) / cols
+        for c in range(cols):
+            left = pad + c * (width + gap)
+            draw.rectangle(
+                (left, top, left + width, bottom),
+                fill=dark if (i + c) % 2 else light,
+                outline="#111",
+                width=6,
+            )
+    label = f"Page {page + 1}" + ("  (wide)" if w > h else "")
+    font = _font(72, bold=True)
+    box = draw.textbbox((0, 0), label, font=font)
+    x, y = (w - (box[2] - box[0])) / 2, 420 + gap + (340 - (box[3] - box[1])) / 2
+    draw.text((x, y), label, font=font, fill="#ffffff" if dark else "#111")
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
+# The stand-in Kavita's series carry real comics' names; the demo, whose
+# pages end up in screenshots and the quality checks' reports, shows made-up ones.
+COMIC_NAMES = {"Saga": "The Lamplighters", "Akira": "Glass Harbor", "AKIRA": "GLASS HARBOR"}
+
+
+def _made_up(node):
+    if isinstance(node, dict):
+        return {key: _made_up(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [_made_up(value) for value in node]
+    if isinstance(node, str):
+        for real, invented in COMIC_NAMES.items():
+            node = node.replace(real, invented)
+    return node
+
+
+def comic_transport(kavita: FakeKavita) -> httpx.MockTransport:
+    """The stand-in Kavita with made-up names, sending drawn pages instead of
+    placeholder bytes."""
+    kavita.series = _made_up(kavita.series)
+    kavita.volumes = _made_up(kavita.volumes)
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        response = kavita.handle(request)
+        if request.url.path == "/api/Reader/image" and response.status_code == 200:
+            page = int(request.url.params["page"])
+            return httpx.Response(200, content=comic_page(page), headers={"content-type": "image/jpeg"})
+        return response
+
+    return httpx.MockTransport(handle)
 
 
 def transport(fake: FakeAbs) -> httpx.MockTransport:
     def handle(request: httpx.Request) -> httpx.Response:
         m = COVER.match(request.url.path)
+        played = FILE.match(request.url.path)
+        shows = fake.library.podcasts.items
+        if request.method == "GET" and played and fake.handle(request).status_code in (200, 206):
+            return silence(request)
+        if request.method == "GET" and m and m.group(1) in shows:
+            show = shows[m.group(1)]["media"]["metadata"]
+            dark, light = SHADES[len(show["title"]) % len(SHADES)]
+            return httpx.Response(
+                200,
+                content=square_cover(show["title"], show["author"], dark, light),
+                headers={"content-type": "image/jpeg"},
+            )
+        if request.method == "GET" and request.url.path == f"/api/items/{HOSTILE_EBOOK}/ebook":
+            if HOSTILE_EBOOK in fake.library.items:
+                return httpx.Response(
+                    200, content=hostile_epub(), headers={"content-type": "application/epub+zip"}
+                )
         if request.method == "GET" and m and m.group(1) in fake.library.items:
             return httpx.Response(200, content=cover(m.group(1)), headers={"content-type": "image/jpeg"})
         response = fake.handle(request)
@@ -294,23 +568,50 @@ def main() -> None:
 
     from bookend.config import settings
     from bookend.main import create_app
-    from bookend.services import descriptions
+    from bookend.services import descriptions, rating_lookups
 
     fake = FakeAbs()
     fake.library.items = library()
     fake.library.progress["u-root"] = progress()
     nowhere = httpx.MockTransport(lambda request: httpx.Response(404))
     descriptions.transport = nowhere  # no Open Library lookups
+    rating_lookups.transport = nowhere  # nor for age ratings,
+    rating_lookups.google_transport = nowhere  # nor Google Books
+    # A made-up newer release, so the admins' "new version" note can be seen
+    # without asking GitHub.
+    release = {
+        "tag_name": "v9.9.9",
+        "html_url": "https://github.com/mrjustinstudio/bookend/releases/tag/v9.9.9",
+        "prerelease": False,
+        "draft": False,
+    }
+    github = httpx.MockTransport(lambda request: httpx.Response(200, json=release))
+    comics = comic_transport(FakeKavita())
+    music = music_transport(FakeNavidrome())
     app = create_app(
         abs_transport=transport(fake),
-        kavita_transport=FakeKavita().transport,
+        kavita_transport=comics,
+        navidrome_transport=music,
         web_transport=nowhere,
+        github_transport=github,
         abs_socket=fake.live.connect,
     )
+    # The stand-in Kavita's made-up key and Navidrome's made-up account, so
+    # comics and music work straight away.
+    from bookend.db import SessionLocal, init_db
+    from bookend.services import connections
+
+    init_db()
+    with SessionLocal() as db:
+        connections.save(db, connections.KAVITA, KAVITA_KEY, "demo", comics)
+        connections.save_navidrome(db, MUSIC_URL, MUSIC_USER, MUSIC_PASSWORD, "demo", music)
     print(  # noqa: T201 (a script for people, not the server)
         f"Bookend demo: http://127.0.0.1:{settings.port}  (Robin / root password 1; data in {settings.data_dir})"
     )
-    uvicorn.run(app, host="127.0.0.1", port=settings.port, log_level="warning")
+    # BOOKEND_DEMO_HOST=0.0.0.0 inside a container (the quality checks, .github/scripts/start_copy.sh).
+    uvicorn.run(
+        app, host=os.environ.get("BOOKEND_DEMO_HOST", "127.0.0.1"), port=settings.port, log_level="warning"
+    )
 
 
 if __name__ == "__main__":

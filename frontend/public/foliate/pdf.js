@@ -12,6 +12,27 @@ const textLayerBuilderCSS = await fetchText(pdfjsPath('text_layer_builder.css'))
 // https://raw.githubusercontent.com/mozilla/pdf.js/refs/tags/v5.5.207/web/annotation_layer_builder.css
 const annotationLayerBuilderCSS = await fetchText(pdfjsPath('annotation_layer_builder.css'))
 
+// Bookend: each page's styles as one blob: sheet, not a <style> block, as
+// Bookend's page rules allow no inline styles (restyle.js).
+let pageCSS
+const pageSheet = () => pageCSS ??= URL.createObjectURL(new Blob([`
+        html, body {
+            margin: 0;
+            padding: 0;
+        }
+        /*
+        https://github.com/mozilla/pdf.js/commit/bd05b255fabfc313b194bfe9a17ccded4d90fb5a
+        */
+        :root {
+          --user-unit: 1;
+          --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+          --scale-round-x: 1px;
+          --scale-round-y: 1px;
+        }
+        ${textLayerBuilderCSS}
+        ${annotationLayerBuilderCSS}
+`], { type: 'text/css' }))
+
 const render = async (page, doc, zoom) => {
     const scale = zoom * devicePixelRatio
     doc.documentElement.style.transform = `scale(${1 / devicePixelRatio})`
@@ -81,23 +102,7 @@ const renderPage = async (page, getImageBlob) => {
         <html lang="en">
         <meta charset="utf-8">
         <meta name="viewport" content="width=${viewport.width}, height=${viewport.height}">
-        <style>
-        html, body {
-            margin: 0;
-            padding: 0;
-        }
-        /*
-        https://github.com/mozilla/pdf.js/commit/bd05b255fabfc313b194bfe9a17ccded4d90fb5a
-        */
-        :root {
-          --user-unit: 1;
-          --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
-          --scale-round-x: 1px;
-          --scale-round-y: 1px;
-        }
-        ${textLayerBuilderCSS}
-        ${annotationLayerBuilderCSS}
-        </style>
+        <link rel="stylesheet" href="${pageSheet()}">
         <div id="canvas"></div>
         <div class="textLayer"></div>
         <div class="annotationLayer"></div>

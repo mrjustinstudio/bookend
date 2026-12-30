@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { api } from '../api.js';
+import { t } from '../i18n.js';
 import AddToCollection from '../components/AddToCollection.jsx';
 
 // "Add to a collection" on a page of its own, for the phone app (which opens
@@ -17,7 +18,7 @@ export default function CollectPage() {
   }, [id, source]);
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold">Add to a collection{title ? `: ${title}` : ''}</h2>
+      <h1 className="text-xl font-semibold">{title ? t('Add to a collection: {title}', { title }) : t('Add to a collection')}</h1>
       <AddToCollection itemId={id} source={source} />
     </div>
   );

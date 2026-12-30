@@ -16,8 +16,9 @@ from ..auth import current_sign_in
 from ..config import settings
 from ..db import get_session
 from ..models import SignIn
-from ..services import collections, connections, descriptions, everything, library
+from ..services import collections, connections, descriptions, everything, library, limits
 from ..services.kavita import KavitaClient, KavitaError
+from ..words import tr
 from .common import as_this_person
 
 router = APIRouter(tags=["library"])
@@ -74,7 +75,8 @@ def get_items(
 def _comics_for(request: Request, db: Session, row: SignIn) -> list[dict]:
     """Kavita's comic and magazine series for the All tab, for people who
     see comics; none when Kavita isn't connected or doesn't answer."""
-    if not row.account.sees_comics:
+    person = limits.limits_for(db, row.account)
+    if not person.sees("comics"):
         return []
     try:
         key = connections.key_for(db, connections.KAVITA)
@@ -83,7 +85,7 @@ def _comics_for(request: Request, db: Session, row: SignIn) -> list[dict]:
     transport = getattr(request.app.state, "kavita_transport", None)
     try:
         with KavitaClient(settings.kavita_url, key, transport=transport) as kavita:
-            return everything.comic_cards(kavita)
+            return person.comics(everything.comic_cards(kavita))
     except KavitaError as e:
         log.warning("All tab: Kavita didn't answer: %s", e)
         return []
@@ -139,7 +141,7 @@ def browse(
     return {
         "field": field,
         "value": value,
-        "label": collections.BROWSE_FIELDS[field],
+        "label": tr(collections.BROWSE_FIELDS[field]),
         **everything.page_of(cards, page, limit),
     }
 
@@ -165,7 +167,7 @@ def choose_version(
             request, db, row, lambda abs_: everything.choose(abs_, db, row.account_id, item_id)
         )
     except LookupError:
-        raise HTTPException(status_code=404, detail="Not found in Audiobookshelf.") from None
+        raise HTTPException(status_code=404, detail=tr("Not found in Audiobookshelf.")) from None
 
 
 @router.get("/libraries/{library_id}/search")
@@ -221,9 +223,12 @@ def get_cover(
     db: Session = Depends(get_session),
 ) -> Response:
     params = {"width": width, "format": "webp"} if width else {}
-    content, kind = as_this_person(
-        request, db, row, lambda abs_: abs_.get_bytes(f"/api/items/{item_id}/cover", **params)
-    )
+
+    def run(abs_):
+        limits.require_seen(abs_, item_id)  # a cover shows the book: not for one hidden from them
+        return abs_.get_bytes(f"/api/items/{item_id}/cover", **params)
+
+    content, kind = as_this_person(request, db, row, run)
     # A cover's address carries the book's version (?v=), and a new cover
     # makes a new address, so a versioned one is kept for good.
     return Response(content, media_type=kind, headers={"Cache-Control": COVER_KEEP if v else PICTURE_CACHE})

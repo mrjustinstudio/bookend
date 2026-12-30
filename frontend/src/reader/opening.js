@@ -3,6 +3,8 @@
 // only to the browser end the wait too, so a book that won't open ends in a
 // message instead of "Opening the book…" for good.
 
+import { t } from '../i18n.js';
+
 export const LIMITS = {
   details: 30000, // the book's details and saved place, from Bookend
   reader: 30000, // foliate-js's own files
@@ -53,19 +55,20 @@ export function watchReaderErrors(target = window) {
 }
 
 function describe(err) {
-  if (!err) return 'unknown error';
+  if (!err) return t('unknown error');
   if (typeof err === 'string') return err;
   return [err.name, err.message].filter(Boolean).join(': ') || String(err);
 }
 
-// The words shown when a book doesn't open: which step, and what went wrong.
+// The words shown when a book doesn't open: which step (already translated,
+// like "reading the file"), and what went wrong.
 export function openProblem(step, err) {
   const detail = err instanceof OpenError ? err.message : describe(err);
-  return `This book didn’t open (${step}): ${detail}`;
+  return t('This book didn’t open ({step}): {detail}', { step, detail });
 }
 
 export function sizeInWords(bytes) {
   if (!bytes || bytes <= 0) return '';
   const mb = bytes / (1024 * 1024);
-  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return mb >= 1 ? t('{n} MB', { n: mb.toFixed(1) }) : t('{n} KB', { n: Math.max(1, Math.round(bytes / 1024)) });
 }

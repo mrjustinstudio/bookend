@@ -26,6 +26,7 @@ from email.utils import formataddr
 from sqlalchemy.orm import Session
 
 from ..models import Setting
+from ..words import tr
 from . import mail_providers
 
 SETTINGS = (
@@ -90,7 +91,7 @@ def public_settings(db: Session) -> dict:
     for name in SECRETS:
         s[f"{name}_set"] = bool(s.pop(name))
     s["ready"] = ready
-    s["providers"] = mail_providers.PROVIDERS
+    s["providers"] = mail_providers.shown()
     return s
 
 
@@ -118,7 +119,7 @@ def email_ok(address: str | None) -> bool:
 def kindle_address_problem(address: str) -> str | None:
     """Why ``address`` can't be a Kindle address, or None when it's fine."""
     if not KINDLE_ADDRESS.match(address):
-        return "Use your Send-to-Kindle address, the one that ends in @kindle.com."
+        return tr("Use your Send-to-Kindle address, the one that ends in @kindle.com.")
     return None
 
 
@@ -162,7 +163,7 @@ def send(s: dict, msg: EmailMessage) -> None:
     """Send one email, or raise MailError saying in plain words what went
     wrong."""
     if not mail_ready(s):
-        raise MailError("Send to Kindle isn't set up on this server yet (Connections, Email).")
+        raise MailError(tr("Send to Kindle isn't set up on this server yet (Connections, Email)."))
     host, port = s["smtp_host"], s["smtp_port"]
     context = ssl.create_default_context()
     try:
@@ -179,46 +180,62 @@ def send(s: dict, msg: EmailMessage) -> None:
             limit = server.esmtp_features.get("size", "") if server.does_esmtp else ""
             if limit.isdigit() and int(limit) and len(msg.as_bytes()) > int(limit):
                 raise MailError(
-                    f"The book is too big for this mail account: it takes emails up to about "
-                    f"{int(limit) // (1024 * 1024)} MB, and attached files grow by about a third "
-                    "when they're emailed."
+                    tr(
+                        "The book is too big for this mail account: it takes emails up to about "
+                        "{size} MB, and attached files grow by about a third "
+                        "when they're emailed.",
+                        size=int(limit) // (1024 * 1024),
+                    )
                 )
             server.send_message(msg)
     except MailError:
         raise
     except smtplib.SMTPAuthenticationError as e:
         raise MailError(
-            "The mail server turned down the user name or password. Gmail, iCloud and Yahoo need an app "
-            "password, not your normal one."
+            tr(
+                "The mail server turned down the user name or password. Gmail, iCloud and Yahoo need an app "
+                "password, not your normal one."
+            )
         ) from e
     except smtplib.SMTPSenderRefused as e:
         if e.smtp_code == 552:
-            raise MailError("The mail server said the email is too big.") from e
+            raise MailError(tr("The mail server said the email is too big.")) from e
         raise MailError(
-            f"The mail server won't send from {s['smtp_from']}. Use the account's own address or a sender "
-            "you verified with the provider."
+            tr(
+                "The mail server won't send from {address}. Use the account's own address or a sender "
+                "you verified with the provider.",
+                address=s["smtp_from"],
+            )
         ) from e
     except smtplib.SMTPRecipientsRefused as e:
-        raise MailError("The mail server turned down the address it was sent to.") from e
+        raise MailError(tr("The mail server turned down the address it was sent to.")) from e
     except smtplib.SMTPDataError as e:
         if e.smtp_code == 552:
-            raise MailError("The mail server said the email is too big.") from e
-        raise MailError(f"The mail server didn't take the email ({e.smtp_code}).") from e
+            raise MailError(tr("The mail server said the email is too big.")) from e
+        raise MailError(tr("The mail server didn't take the email ({code}).", code=e.smtp_code)) from e
     except smtplib.SMTPNotSupportedError as e:
-        raise MailError("That mail server doesn't offer STARTTLS on this port. Try SSL on port 465.") from e
+        raise MailError(
+            tr("That mail server doesn't offer STARTTLS on this port. Try SSL on port 465.")
+        ) from e
     except ssl.SSLError as e:
         raise MailError(
-            "The secure connection didn't work. Check the port and security: 587 is usually STARTTLS, "
-            "465 is SSL."
+            tr(
+                "The secure connection didn't work. Check the port and security: 587 is usually STARTTLS, "
+                "465 is SSL."
+            )
         ) from e
     except socket.gaierror as e:
-        raise MailError(f"Can't find the mail server {host}. Check its name.") from e
+        raise MailError(tr("Can't find the mail server {host}. Check its name.", host=host)) from e
     except (TimeoutError, ConnectionError, smtplib.SMTPServerDisconnected) as e:
         raise MailError(
-            f"Can't reach {host} on port {port}, or it hung up. Check the port and security."
+            tr(
+                "Can't reach {host} on port {port}, or it hung up. Check the port and security.",
+                host=host,
+                port=port,
+            )
         ) from e
     except (smtplib.SMTPException, OSError) as e:
-        raise MailError(f"Couldn't send the email ({e.__class__.__name__}).") from e
+        raise MailError(tr("Couldn't send the email ({error}).", error=e.__class__.__name__)) from e
 
 
 # --- how often one person may send -----------------------------------------------------
@@ -262,14 +279,16 @@ def kindle_book(item: dict) -> dict:
     size = ((ebook or {}).get("metadata") or {}).get("size")
     problem = None
     if not ebook:
-        problem = "This book has no ebook to send."
+        problem = tr("This book has no ebook to send.")
     elif fmt not in FORMATS:
-        problem = (
-            f"Kindle's email service doesn't take {str(fmt or 'these').upper()} files, only EPUB and PDF "
-            "(among Bookend's ebook formats)."
+        problem = tr(
+            "Kindle's email service doesn't take {format} files, only EPUB and PDF "
+            "(among Bookend's ebook formats).",
+            format=str(fmt or "these").upper(),
         )
     elif isinstance(size, int) and size > MAX_BYTES:
-        problem = (
-            f"This ebook is {size / (1024 * 1024):.0f} MB, and Kindle's email service takes up to 50 MB."
+        problem = tr(
+            "This ebook is {size} MB, and Kindle's email service takes up to 50 MB.",
+            size=f"{size / (1024 * 1024):.0f}",
         )
     return {"title": title, "format": fmt, "size": size, "problem": problem}

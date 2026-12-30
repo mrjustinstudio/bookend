@@ -1,6 +1,9 @@
 // The player: one audio element playing a book as one timeline, with a
 // listening session in Audiobookshelf (through Bookend) that keeps your
-// place on every device.
+// place on every device. Music plays the same way: an album or a list of
+// songs is one timeline, each song a chapter; no place is kept, and
+// Navidrome is told what's playing and what was heard. A podcast episode
+// plays like a book, with its own place (session.podcast, episode_id).
 //
 // It lives outside React so it keeps playing while you move between pages;
 // PlayerContext.jsx connects it to the screens. Everything it talks to
@@ -22,6 +25,8 @@ import {
   stepSpeed,
   trackAt,
 } from './timeline.js';
+import { withBase } from '../base.js';
+import { t } from '../i18n.js';
 
 // A moment of silence. Phones only let sound start from a tap, and the
 // book's address is only known after asking the server, so the tap first
@@ -30,6 +35,51 @@ export const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB
 // After a pause this long, pressing play checks whether another device
 // moved your place on meanwhile.
 export const CHECK_ELSEWHERE_AFTER_SECONDS = 20;
+// A song counts as heard after half of it, or four minutes (as other
+// players count for Navidrome and Last.fm).
+export const HEARD_AFTER_SECONDS = 240;
+
+// A list of songs as a session the player understands.
+export function musicSession({ key, title, author = '', cover = null, songs }) {
+  let at = 0;
+  const tracks = [];
+  const chapters = [];
+  songs.forEach((song, i) => {
+    const duration = Number(song.duration) || 0;
+    tracks.push({ index: i, start_offset: at, duration, mime_type: song.content_type || 'audio/mpeg', url: song.url });
+    chapters.push({ id: i, start: at, end: at + duration, title: song.title, artist: song.artist });
+    at += duration;
+  });
+  return {
+    music: true,
+    session_id: null,
+    item_id: `music:${key}`,
+    title,
+    author,
+    cover,
+    duration: at,
+    start_time: 0,
+    converted: false,
+    tracks,
+    chapters,
+    songs,
+  };
+}
+
+// Where a session is started (and started again when Audiobookshelf forgets it).
+export function playPath({ item_id: itemId, episode_id: episodeId }) {
+  return episodeId ? `/podcasts/shows/${itemId}/episodes/${episodeId}/play` : `/items/${itemId}/play`;
+}
+
+// What's playing: 'music', 'episode' or 'book'.
+function what(session) {
+  if (session && session.music) return 'music';
+  return session && session.podcast ? 'episode' : 'book';
+}
+
+function withSize(cover, width) {
+  return `${cover}${cover.includes('?') ? '&' : '?'}width=${width}`;
+}
 
 const browserTimers = {
   setInterval: (fn, ms) => setInterval(fn, ms),
@@ -45,7 +95,7 @@ function browserMediaSession() {
 // Sends the last place while the page is closing.
 function sendWhileLeaving(path, body) {
   try {
-    fetch(`/api${path}`, {
+    fetch(withBase(`/api${path}`), {
       method: 'POST',
       keepalive: true,
       credentials: 'same-origin',
@@ -99,6 +149,7 @@ export class PlayerEngine {
     this.saving = null;
     this.saveAgain = false;
     this.speedTimer = null;
+    this.heard = { track: -1, seconds: 0, told: false }; // music: the song playing, for Navidrome
 
     this.subscribe = this.subscribe.bind(this);
     this.getState = this.getState.bind(this);
@@ -164,9 +215,10 @@ export class PlayerEngine {
     const { tracks } = this.state.session;
     const i = trackAt(tracks, t);
     this.track = i;
+    if (this.state.session.music) this.songStarted(i);
     this.pendingSeek = Math.max(0, t - tracks[i].start_offset);
     this.unlocking = false;
-    this.audio.src = tracks[i].url;
+    this.audio.src = withBase(tracks[i].url);
     this.applySpeed();
     if (autoplay) this.playAudio();
   }
@@ -216,6 +268,55 @@ export class PlayerEngine {
     if (target !== null) this.seekTo(target);
   }
 
+  // --- music -------------------------------------------------------------------
+
+  // Play a list of songs (an album, a playlist, search results) from song
+  // `index`. The same list again just moves to that song.
+  startMusic(list, { index = 0, autoplay = true } = {}) {
+    const fresh = musicSession(list);
+    if (!fresh.tracks.length) return;
+    const at = fresh.tracks[clamp(index, 0, fresh.tracks.length - 1)].start_offset;
+    const current = this.state.session;
+    if (current && current.item_id === fresh.item_id && current.tracks.length === fresh.tracks.length) {
+      this.seekTo(at);
+      if (autoplay) this.play();
+      return;
+    }
+    if (autoplay && !current && !this.audio.src) {
+      this.unlocking = true;
+      this.audio.src = SILENCE;
+      this.playAudio(true);
+    }
+    const begin = () => {
+      this.listened = 0;
+      this.sinceSave = 0;
+      this.pausedAt = null;
+      this.set({ session: fresh, time: at, loading: false, error: null, note: null, speed: 1 });
+      this.showOnLockScreen();
+      this.loadAt(at, autoplay);
+    };
+    if (current) this.closeSession().then(begin);
+    else begin();
+  }
+
+  songStarted(i) {
+    if (this.heard.track === i) return;
+    this.heard = { track: i, seconds: 0, told: false };
+    const song = this.state.session.songs[i];
+    if (song) this.request(`/music/played/${song.id}`, { method: 'POST', body: { submission: false } }).catch(() => {});
+  }
+
+  songTick() {
+    const session = this.state.session;
+    const song = session.songs[this.track];
+    if (!song || this.heard.told || this.heard.track !== this.track) return;
+    this.heard.seconds += 1;
+    if (this.heard.seconds >= Math.min(HEARD_AFTER_SECONDS, (Number(song.duration) || 0) / 2)) {
+      this.heard.told = true;
+      this.request(`/music/played/${song.id}`, { method: 'POST', body: { submission: true } }).catch(() => {});
+    }
+  }
+
   // --- playing ---------------------------------------------------------------
 
   sessionBody() {
@@ -224,8 +325,9 @@ export class PlayerEngine {
 
   // Start a book where you left off, or `at` seconds in; `autoplay: false`
   // loads it paused (the pop-out window when the book wasn't playing).
-  async start(itemId, { at = null, autoplay = true } = {}) {
-    if (this.state.session && this.state.session.item_id === itemId) {
+  async start(itemId, { at = null, autoplay = true, episodeId = null } = {}) {
+    const now = this.state.session;
+    if (now && now.item_id === itemId && (now.episode_id || null) === episodeId) {
       if (at !== null) this.seekTo(at);
       if (autoplay) this.play();
       return;
@@ -238,7 +340,8 @@ export class PlayerEngine {
     if (this.state.session) await this.closeSession();
     this.set({ loading: true, error: null, note: null });
     try {
-      const session = await this.request(`/items/${itemId}/play`, { method: 'POST', body: this.sessionBody() });
+      const path = playPath({ item_id: itemId, episode_id: episodeId });
+      const session = await this.request(path, { method: 'POST', body: this.sessionBody() });
       this.listened = 0;
       this.sinceSave = 0;
       this.pausedAt = null;
@@ -253,6 +356,11 @@ export class PlayerEngine {
     }
   }
 
+  // A podcast episode, where you stopped in it on any device.
+  startEpisode(itemId, episodeId, options = {}) {
+    return this.start(itemId, { ...options, episodeId });
+  }
+
   playAudio(quiet = false) {
     let attempt;
     try {
@@ -263,8 +371,8 @@ export class PlayerEngine {
     if (attempt && attempt.catch) {
       attempt.catch((e) => {
         if (quiet || (e && e.name === 'AbortError')) return;
-        if (e && e.name === 'NotAllowedError') this.set({ playing: false, note: 'Press play to start.' });
-        else this.set({ playing: false, error: "This audio couldn't be played." });
+        if (e && e.name === 'NotAllowedError') this.set({ playing: false, note: t('Press play to start.') });
+        else this.set({ playing: false, error: t("This audio couldn't be played.") });
       });
     }
   }
@@ -294,9 +402,9 @@ export class PlayerEngine {
       const r = await this.request(`/play/${sessionId}/place`);
       if (!this.state.session || this.state.session.session_id !== sessionId) return;
       if (r && r.moved && r.progress) {
-        const t = r.progress.current_time;
-        this.seekTo(t);
-        this.set({ note: `Picked up at ${formatClock(t)}, where you stopped on another device.` });
+        const at = r.progress.current_time;
+        this.seekTo(at);
+        this.set({ note: t('Picked up at {time}, where you stopped on another device.', { time: formatClock(at) }) });
       }
     } catch (e) {
       if (e && e.status === 404) this.renewSession();
@@ -321,7 +429,7 @@ export class PlayerEngine {
   // the usual speed when Settings says not to remember it per book.
   rememberSpeedSoon() {
     const session = this.state.session;
-    if (!session) return;
+    if (!session || session.music) return;
     if (this.speedTimer !== null) this.timers.clearTimeout(this.speedTimer);
     this.speedTimer = this.timers.setTimeout(() => {
       this.speedTimer = null;
@@ -378,7 +486,10 @@ export class PlayerEngine {
   }
 
   sleepNow(at = null) {
-    this.set({ sleep: null, note: 'The sleep timer paused the book.' });
+    const kind = what(this.state.session);
+    const note = kind === 'music' ? t('The sleep timer paused the music.')
+      : kind === 'episode' ? t('The sleep timer paused the episode.') : t('The sleep timer paused the book.');
+    this.set({ sleep: null, note });
     this.audio.pause();
     this.audio.volume = 1;
     if (at !== null) this.seekTo(at);
@@ -403,7 +514,8 @@ export class PlayerEngine {
     if (remaining !== null) this.audio.volume = sleepVolume(remaining, this.settings.sleepFadeSeconds);
     this.set({ time: this.currentTime() });
     this.showPosition();
-    if (this.sinceSave >= this.settings.saveEverySeconds) this.save();
+    if (this.state.session.music) this.songTick();
+    else if (this.sinceSave >= this.settings.saveEverySeconds) this.save();
   }
 
   startTicking() {
@@ -428,7 +540,7 @@ export class PlayerEngine {
 
   save() {
     const session = this.state.session;
-    if (!session) return Promise.resolve();
+    if (!session || session.music) return Promise.resolve();
     if (this.saving) {
       this.saveAgain = true; // the place moved on while a save was on its way
       return this.saving;
@@ -474,7 +586,7 @@ export class PlayerEngine {
     const old = this.state.session;
     if (!old) return;
     try {
-      const fresh = await this.request(`/items/${old.item_id}/play`, { method: 'POST', body: this.sessionBody() });
+      const fresh = await this.request(playPath(old), { method: 'POST', body: this.sessionBody() });
       if (!this.state.session || this.state.session.session_id !== old.session_id) return;
       const at = this.currentTime();
       const urls = (s) => s.tracks.map((t) => t.url).join(' ');
@@ -495,6 +607,8 @@ export class PlayerEngine {
     this.set({ session: null, playing: false, time: 0, sleep: null });
     this.audio.pause();
     this.audio.volume = 1;
+    this.heard = { track: -1, seconds: 0, told: false };
+    if (session.music) return;
     try {
       await this.request(`/play/${session.session_id}/close`, { method: 'POST', body });
     } catch {
@@ -505,7 +619,7 @@ export class PlayerEngine {
   // The page is closing: send the last place on its way.
   leave() {
     const session = this.state.session;
-    if (!session) return;
+    if (!session || session.music) return;
     this.leaveRequest(`/play/${session.session_id}/close`, this.placeBody());
   }
 
@@ -550,7 +664,7 @@ export class PlayerEngine {
       this.stopTicking();
       this.set({
         playing: false,
-        error: "This audio couldn't be played. Your browser may not handle its file type.",
+        error: t("This audio couldn't be played. Your browser may not handle its file type."),
       });
     });
   }
@@ -563,7 +677,10 @@ export class PlayerEngine {
       return;
     }
     this.stopTicking();
-    this.set({ playing: false, time: session.duration, note: "That's the end of the book." });
+    const kind = what(session);
+    const note = kind === 'music' ? t("That's the end of the list.")
+      : kind === 'episode' ? t("That's the end of the episode.") : t("That's the end of the book.");
+    this.set({ playing: false, time: session.duration, note });
     this.save();
   }
 
@@ -579,7 +696,7 @@ export class PlayerEngine {
         // This browser doesn't offer that button.
       }
     };
-    const byChapter = () => this.settings.headphoneButtons === 'chapter';
+    const byChapter = () => this.settings.headphoneButtons === 'chapter' || Boolean(this.state.session?.music);
     handle('play', () => this.play());
     handle('pause', () => this.pause());
     handle('seekbackward', () => this.rewind());
@@ -597,7 +714,7 @@ export class PlayerEngine {
     if (!ms || !session || !this.MediaMetadata) return;
     try {
       const artwork = session.cover
-        ? [{ src: `${session.cover}&width=512`, sizes: '512x512', type: 'image/webp' }]
+        ? [{ src: withBase(withSize(session.cover, 512)), sizes: '512x512', type: session.music ? 'image/jpeg' : 'image/webp' }]
         : [];
       ms.metadata = new this.MediaMetadata({ title: session.title, artist: session.author, artwork });
     } catch {

@@ -26,6 +26,8 @@ from typing import Any
 
 import httpx
 
+from ..words import tr
+
 log = logging.getLogger(__name__)
 
 TIMEOUT = 20.0
@@ -46,7 +48,7 @@ def _base_headers(access_token: str | None, client_ip: str | None) -> dict[str, 
 
 def _check_url(url: str) -> str:
     if not url:
-        raise AbsError("Bookend doesn't know where Audiobookshelf is yet (BOOKEND_ABS_URL).")
+        raise AbsError(tr("Bookend doesn't know where Audiobookshelf is yet (BOOKEND_ABS_URL)."))
     return url.rstrip("/")
 
 
@@ -109,6 +111,10 @@ def _user_summary(user: dict) -> dict:
 
 
 class AbsClient:
+    # What the signed-in person may see (services/limits.py), set for clients
+    # made for a person; None for an admin key's client, which sees everything.
+    limits: Any = None
+
     def __init__(
         self,
         url: str,
@@ -116,12 +122,13 @@ class AbsClient:
         access_token: str | None = None,
         client_ip: str | None = None,
         transport: httpx.BaseTransport | None = None,
+        timeout: float = TIMEOUT,
     ):
         self.url = _check_url(url)
         self._http = httpx.Client(
             base_url=self.url,
             headers=_base_headers(access_token, client_ip),
-            timeout=TIMEOUT,
+            timeout=timeout,
             transport=transport,
             follow_redirects=False,
         )
@@ -159,19 +166,21 @@ class AbsClient:
                 timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
             )
         except httpx.TimeoutException as e:
-            raise AbsError("Audiobookshelf didn't answer in time.") from e
+            raise AbsError(tr("Audiobookshelf didn't answer in time.")) from e
         except httpx.HTTPError as e:
             log.warning("Can't reach Audiobookshelf at %s: %s", self.url, e)
-            raise AbsError("Can't reach Audiobookshelf.") from e
+            raise AbsError(tr("Can't reach Audiobookshelf.")) from e
         if r.status_code == 401:
-            raise AbsAuthError("Audiobookshelf turned down the sign-in.", 401)
+            raise AbsAuthError(tr("Audiobookshelf turned down the sign-in."), 401)
         if r.status_code == 429:
             raise AbsBusyError(
-                "Audiobookshelf has had too many sign-in tries from here. Try again in a few minutes.",
+                tr("Audiobookshelf has had too many sign-in tries from here. Try again in a few minutes."),
                 429,
             )
         if r.status_code >= 400:
-            raise AbsError(f"Audiobookshelf answered {r.status_code}.", r.status_code, r.text[:300])
+            raise AbsError(
+                tr("Audiobookshelf answered {status}.", status=r.status_code), r.status_code, r.text[:300]
+            )
         return r
 
     @staticmethod
@@ -181,7 +190,9 @@ class AbsClient:
         try:
             return r.json()
         except ValueError as e:
-            raise AbsError("Audiobookshelf sent something that isn't JSON (is the address right?).") from e
+            raise AbsError(
+                tr("Audiobookshelf sent something that isn't JSON (is the address right?).")
+            ) from e
 
     def get(self, path: str, **params) -> Any:
         return self._json(self._call("GET", path, params=params or None))
@@ -196,8 +207,13 @@ class AbsClient:
     def delete(self, path: str) -> Any:
         return self._json(self._call("DELETE", path))
 
-    def patch(self, path: str, body: dict) -> Any:
-        return self._json(self._call("PATCH", path, json=body))
+    def patch(self, path: str, body: dict | list) -> Any:
+        """PATCH, answering with ABS's JSON, or None when ABS sends plain text
+        (saving progress answers "OK")."""
+        r = self._call("PATCH", path, json=body)
+        if r.content and "json" not in r.headers.get("content-type", ""):
+            return None
+        return self._json(r)
 
     def post(self, path: str, body: dict | None = None, *, headers: dict | None = None) -> Any:
         """POST, answering with ABS's JSON, or None when ABS sends plain text
@@ -224,7 +240,7 @@ class AbsClient:
         access, refresh = user.get("accessToken"), user.get("refreshToken")
         if not access or not refresh:
             raise AbsError(
-                "Audiobookshelf didn't send sign-in keys. Bookend needs Audiobookshelf 2.26 or newer."
+                tr("Audiobookshelf didn't send sign-in keys. Bookend needs Audiobookshelf 2.26 or newer.")
             )
         return AbsLogin(user=_user_summary(user), access_token=access, refresh_token=refresh)
 
@@ -268,9 +284,9 @@ class AbsClient:
             )
         except AbsError as e:
             if e.status == 400:
-                raise AbsAuthError("Your current password isn't right.", 400) from e
+                raise AbsAuthError(tr("Your current password isn't right."), 400) from e
             if e.status == 403:
-                raise AbsError("Guest accounts can't change their password.", 403) from e
+                raise AbsError(tr("Guest accounts can't change their password."), 403) from e
             raise
         data = self._json(r)
         user = data.get("user") if isinstance(data, dict) else None
@@ -312,11 +328,11 @@ class AbsStream:
             response = await client.send(client.build_request("GET", path, headers=headers), stream=True)
         except httpx.TimeoutException as e:
             await client.aclose()
-            raise AbsError("Audiobookshelf didn't answer in time.") from e
+            raise AbsError(tr("Audiobookshelf didn't answer in time.")) from e
         except httpx.HTTPError as e:
             await client.aclose()
             log.warning("Can't reach Audiobookshelf at %s: %s", url, e)
-            raise AbsError("Can't reach Audiobookshelf.") from e
+            raise AbsError(tr("Can't reach Audiobookshelf.")) from e
         return cls(client, response)
 
     @property

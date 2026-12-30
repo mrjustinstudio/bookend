@@ -12,6 +12,9 @@ export default defineConfig({
       '/privacy': 'http://localhost:7990',
     },
   },
+  // The built page names its files without a leading /, so they come from
+  // under the page's <base href> (Bookend under a URL base, like /bookend/).
+  base: './',
   build: {
     outDir: '../backend/bookend/static',
     emptyOutDir: true,

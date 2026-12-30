@@ -12,6 +12,9 @@
 // The windows talk over a BroadcastChannel, which only reaches pages of the
 // same site in the same browser.
 
+import { withBase } from '../base.js';
+import { N, t } from '../i18n.js';
+
 export const CHANNEL_NAME = 'bookend-player';
 export const POPOUT_NAME = 'bookend-player';
 
@@ -55,13 +58,14 @@ export function saveLayout(layout, storage = browserStorage()) {
 }
 export const HEARTBEAT_MS = 2000;
 export const STALE_MS = 6000;
-export const POPUP_BLOCKED = 'Your browser blocked the pop-out window. Allow pop-ups for Bookend, then try again.';
+// Shown as t(POPUP_BLOCKED).
+export const POPUP_BLOCKED = N('Your browser blocked the pop-out window. Allow pop-ups for Bookend, then try again.');
 
 const ACTIONS = new Set(['toggle', 'rewind', 'forward', 'hand-back']);
 
 export function whereLabel(remote) {
-  const doing = remote.playing ? 'Playing' : 'Paused';
-  return remote.mini ? `${doing} in the pop-out window` : `${doing} in another Bookend window`;
+  if (remote.mini) return remote.playing ? t('Playing in the pop-out window') : t('Paused in the pop-out window');
+  return remote.playing ? t('Playing in another Bookend window') : t('Paused in another Bookend window');
 }
 
 export function miniUrl(itemId, time, playing, layout = 'tall') {
@@ -244,7 +248,7 @@ export class PlayerLink {
   // Stop here and let window `to` carry on from the same place.
   async handBack(to) {
     const state = this.player.getState();
-    if (!state.session) return;
+    if (!state.session || state.session.music) return;
     const message = {
       type: 'handed-back',
       to,
@@ -266,11 +270,12 @@ export class PlayerLink {
   // shape is the one used last unless one is given.
   popOut(openWindow = (url, name, features) => window.open(url, name, features), layout = savedLayout()) {
     const state = this.player.getState();
-    if (!state.session) return false;
-    const url = miniUrl(state.session.item_id, this.player.currentTime(), state.playing, layout);
+    // Music plays in this window only (the small window opens books).
+    if (!state.session || state.session.music) return false;
+    const url = withBase(miniUrl(state.session.item_id, this.player.currentTime(), state.playing, layout));
     const win = openWindow(url, POPOUT_NAME, popoutFeatures(layout));
     if (!win) {
-      this.player.set({ note: POPUP_BLOCKED });
+      this.player.set({ note: t(POPUP_BLOCKED) });
       return false;
     }
     this.player.closeSession();

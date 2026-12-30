@@ -21,6 +21,8 @@ from ..db import get_session
 from ..models import Account, SignIn
 from ..services import connections, matching
 from ..services.abs import AbsClient, AbsError
+from ..words import keep, tr
+from .bounds import RowId
 from .common import abs_problem, abs_transport, as_this_person
 
 log = logging.getLogger(__name__)
@@ -97,21 +99,23 @@ def match_everything(
     the ones waiting for a look too (skipped ones stay skipped)."""
     matcher = request.app.state.matcher
     if not matcher.running:
-        raise HTTPException(status_code=409, detail="Matching isn't running. Restart Bookend.")
+        raise HTTPException(status_code=409, detail=tr("Matching isn't running. Restart Bookend."))
     try:
         key = connections.key_for(db, connections.ABS_ADMIN)
     except connections.NotConnected:
         raise HTTPException(
             status_code=409,
-            detail="Matching works in the background as the Audiobookshelf admin key. Add it "
-            "in Settings, under Connections, first.",
+            detail=tr(
+                "Matching works in the background as the Audiobookshelf admin key. Add it "
+                "under Admin, Connections, first."
+            ),
         ) from None
     try:
         with AbsClient(settings.abs_url, access_token=key, transport=abs_transport(request)) as abs_:
             ids, _ = matching.backlog(abs_, db, again=True)
     except AbsError as e:
         raise abs_problem(e) from None
-    matcher.add(ids, "Match everything now")
+    matcher.add(ids, keep("Match everything now"))
     log.info("%s asked to match everything: %d books", admin.username, len(ids))
     return {**_overview(request, db), "queued": len(ids)}
 
@@ -195,7 +199,7 @@ def look_again(
 
 @router.post("/changes/{change_id}/undo")
 def undo(
-    change_id: int,
+    change_id: RowId,
     request: Request,
     admin: Account = Depends(require_admin),
     row: SignIn = Depends(current_sign_in),

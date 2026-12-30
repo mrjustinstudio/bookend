@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { moreItems, pickMore } from './testMenu.js';
 import { MemoryRouter } from 'react-router';
 import App from './App.jsx';
 import { seriesList } from './components/FixBook.jsx';
@@ -45,7 +46,7 @@ describe('Fix this book', () => {
     mockFetch({ 'GET /api/auth/status': { user: kid }, 'GET /api/items/item-phm': book });
     renderAt('/book/item-phm');
     await screen.findByRole('heading', { name: 'Project Hail Mary' });
-    expect(screen.queryByRole('button', { name: 'Fix this book' })).not.toBeInTheDocument();
+    expect(await moreItems()).not.toContain('Fix this book');
   });
 
   it('searches covers and saves the one picked, opened from a report', async () => {
@@ -91,7 +92,7 @@ describe('Fix this book', () => {
     });
     renderAt('/book/item-phm');
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Fix this book' }));
+    await pickMore('Fix this book', user);
     await user.click(screen.getByRole('tab', { name: 'Details' }));
     const form = screen.getByRole('form', { name: 'Book details' });
     const series = within(form).getByLabelText('Series and number ("Rama #2")');

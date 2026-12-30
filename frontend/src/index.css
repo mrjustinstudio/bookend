@@ -24,6 +24,66 @@
   }
 }
 
+/* Dark and light (Settings > Appearance; public/look.js and src/look.js put
+ * .dark or .light on <html>). Pages name Tailwind's greys (zinc) and accents as
+ * the dark look uses them; the light look changes what those names mean, so
+ * every page turns light without its own light classes. The greys turn over
+ * (950, the darkest, becomes white; 100, the brightest words, nearly black),
+ * and accents used for words become deeper shades. Every word stays readable:
+ * at least 4.5:1 against its background (WCAG AA), in both looks.
+ * `light:` is for the rare thing that needs its own light class. The page,
+ * cards and boxes to type in use it to follow DESIGN-RULES A1.2: dark pages
+ * are #09090b with #18181b cards; light pages are #f4f4f5 (zinc-900 here)
+ * with white cards (zinc-950 here). */
+@custom-variant light (&:where(.light, .light *));
+
+@layer base {
+  html {
+    color-scheme: dark;
+    /* Dark: the faint grey is a little brighter than Tailwind's, so small
+       notes reach 4.5:1 on the cards. */
+    --color-zinc-500: #91919a;
+    /* The outlines of boxes to type in and of quiet buttons reach 3:1. */
+    --color-zinc-700: #71717a;
+    /* What the main button turns to under the pointer. */
+    --btn-hover: var(--color-sky-400);
+    /* The Bookend mark beside the name. */
+    --mark-tile: #09090b;
+    --mark-book: #38bdf8;
+  }
+  html.light {
+    color-scheme: light;
+    --color-zinc-50: #09090b;
+    --color-zinc-100: #18181b;
+    --color-zinc-200: #27272a;
+    --color-zinc-300: #3f3f46;
+    --color-zinc-400: #52525b;
+    --color-zinc-500: #5f5f68;
+    --color-zinc-600: #a1a1aa;
+    --color-zinc-700: #8a8a93;
+    --color-zinc-800: #e4e4e7;
+    --color-zinc-900: #f4f4f5;
+    --color-zinc-950: #ffffff;
+    --color-sky-300: #075985;
+    --color-sky-400: #0369a1;
+    --color-sky-500: #0369a1;
+    --color-sky-600: #075985;
+    --color-red-300: #991b1b;
+    --color-red-400: #b91c1c;
+    --color-red-900: #fecaca;
+    --color-emerald-300: #064e3b;
+    --color-emerald-400: #065f46;
+    --color-emerald-500: #059669;
+    --color-emerald-900: #a7f3d0;
+    --color-amber-300: #78350f;
+    --color-amber-400: #92400e;
+    --color-amber-700: #f59e0b;
+    --btn-hover: #075985;
+    --mark-tile: #f0f9ff;
+    --mark-book: #0284c7;
+  }
+}
+
 /* Two things Tailwind 4 changed that Bookend keeps as they were: a border
  * with no colour named is light grey (not the text colour), and buttons
  * show the pointing hand. */
@@ -155,12 +215,14 @@
 
   /* Every control is at least 44 px tall, so it's easy to hit with a thumb. */
   .field {
-    @apply min-h-11 w-full min-w-0 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-hidden;
-    /* Lists drawn by the browser itself (WebKit's) stay dark too: light words on its white box were unreadable. */
-    color-scheme: dark;
+    @apply min-h-11 w-full min-w-0 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-hidden light:bg-zinc-950;
   }
   .btn {
-    @apply inline-flex min-h-11 items-center justify-center rounded-md bg-sky-500 px-4 py-2 font-medium text-zinc-950 hover:bg-sky-400 disabled:opacity-50;
+    @apply inline-flex min-h-11 items-center justify-center rounded-md bg-sky-500 px-4 py-2 font-medium text-zinc-950 hover:bg-(--btn-hover) disabled:opacity-50;
+  }
+  /* Deleting for good: white on red in both looks. */
+  .btn-danger {
+    @apply bg-red-700 text-white hover:bg-red-600;
   }
   .btn-quiet {
     @apply inline-flex min-h-11 items-center justify-center rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800 disabled:opacity-50;
@@ -168,17 +230,28 @@
   .tab {
     @apply inline-flex min-h-11 items-center rounded-md px-3 text-sm;
   }
-  /* A row of buttons of equal widths that fills the line, wrapping to more
-     rows of the same widths when there's no room. */
-  .action-row {
-    @apply grid gap-2;
-    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
-  }
   /* A tickbox's whole line is the target. */
   .check {
     @apply flex min-h-11 cursor-pointer items-center gap-3 text-sm;
   }
   .card {
-    @apply rounded-lg border border-zinc-800 bg-zinc-900 p-5;
+    @apply rounded-lg border border-zinc-800 bg-zinc-900 p-5 light:bg-zinc-950;
+  }
+}
+
+/* People who ask their device for less motion get still placeholders and no
+   sliding or fading; the spinner keeps turning, since it's what says Bookend
+   is still working. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse,
+  .animate-fade-in,
+  .animate-slide-in {
+    animation: none;
+  }
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

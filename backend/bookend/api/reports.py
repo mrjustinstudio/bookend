@@ -15,16 +15,19 @@ from sqlalchemy.orm import Session
 from ..auth import current_sign_in, require_admin
 from ..db import get_session
 from ..models import Account, Report, SignIn
+from ..services import limits
+from ..words import keep, tr
+from .bounds import RowId
 from .common import as_this_person
 
 router = APIRouter(tags=["reports"])
 
 Id = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 KINDS = {
-    "missing_cover": "Missing cover",
-    "wrong_cover": "Wrong cover",
-    "wrong_details": "Wrong details",
-    "other": "Something else",
+    "missing_cover": keep("Missing cover"),
+    "wrong_cover": keep("Wrong cover"),
+    "wrong_details": keep("Wrong details"),
+    "other": keep("Something else"),
 }
 Kind = Literal["missing_cover", "wrong_cover", "wrong_details", "other"]
 # One person can't flood the list: open reports at a time.
@@ -46,7 +49,7 @@ def report_out(r: Report, *, who: str | None = None) -> dict:
         "item_id": r.item_id,
         "title": r.title,
         "kind": r.kind,
-        "kind_label": KINDS.get(r.kind, r.kind),
+        "kind_label": tr(KINDS[r.kind]) if r.kind in KINDS else r.kind,
         "note": r.note,
         "status": r.status,
         "created_at": r.created_at,
@@ -67,8 +70,13 @@ def make_report(
 ) -> dict:
     """Report a problem with a book. Reporting the same kind again while the
     first is still open adds to it instead of making another."""
+
     # The book must be one this person can see (and its title is kept).
-    data = as_this_person(request, db, row, lambda abs_: abs_.get(f"/api/items/{item_id}") or {})
+    def read(abs_):
+        limits.require_seen(abs_, item_id)  # and its title is kept and shown back
+        return abs_.get(f"/api/items/{item_id}") or {}
+
+    data = as_this_person(request, db, row, read)
     title = ((data.get("media") or {}).get("metadata") or {}).get("title") or "Untitled"
     note = body.note.strip()
     now = int(time.time())
@@ -91,7 +99,7 @@ def make_report(
     )
     if (count or 0) >= MAX_OPEN:
         raise HTTPException(
-            status_code=429, detail="You have a lot of open reports. Please wait for those first."
+            status_code=429, detail=tr("You have a lot of open reports. Please wait for those first.")
         )
     r = Report(
         account_id=row.account_id,
@@ -142,14 +150,14 @@ def open_count(_: Account = Depends(require_admin), db: Session = Depends(get_se
 
 @router.patch("/admin/reports/{report_id}")
 def change_report(
-    report_id: Annotated[int, Path(ge=1)],
+    report_id: RowId,
     body: ReportChange,
     _: Account = Depends(require_admin),
     db: Session = Depends(get_session),
 ) -> dict:
     r = db.get(Report, report_id)
     if r is None:
-        raise HTTPException(status_code=404, detail="That report isn't there any more.")
+        raise HTTPException(status_code=404, detail=tr("That report isn't there any more."))
     r.status = body.status
     r.updated_at = int(time.time())
     db.commit()

@@ -22,6 +22,9 @@ def test_the_privacy_page_is_open_and_complete(client, path):
         "Books you save to the phone",
         "listening place not yet sent to the server",
         "Delete my account",
+        "<h2>Getting a copy of your data</h2>",
+        "Passwords and sign-in keys are never in it.",
+        "forgets the password",
         'href="mailto:hello@mrjustin.studio"',
     ):
         assert words in page, words

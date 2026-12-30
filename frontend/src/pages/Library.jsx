@@ -1,24 +1,27 @@
 import { useCallback, useEffect, useState } from 'react';
-import { NavLink, Navigate, useParams } from 'react-router';
+import { Navigate, useParams } from 'react-router';
+import { PillTab, PillTabs } from '../components/PillTabs.jsx';
 import { api } from '../api.js';
+import { N, t, tp } from '../i18n.js';
 import { BookGrid } from '../components/BookCard.jsx';
+import { Loading, Problem } from '../components/States.jsx';
 
 const PAGE = 48;
 // The tab with every library at once, one card per book.
 export const ALL = 'all';
 // Each choice is a sort plus a direction.
 export const ORDERS = [
-  { value: 'title', label: 'Title', sort: 'title', desc: false },
-  { value: 'author', label: 'Author', sort: 'author', desc: false },
-  { value: 'added', label: 'Recently added', sort: 'added', desc: true },
-  { value: 'published', label: 'Year published', sort: 'published', desc: true },
-  { value: 'length', label: 'Longest', sort: 'length', desc: true },
+  { value: 'title', label: N('Title'), sort: 'title', desc: false },
+  { value: 'author', label: N('Author'), sort: 'author', desc: false },
+  { value: 'added', label: N('Recently added'), sort: 'added', desc: true },
+  { value: 'published', label: N('Year published'), sort: 'published', desc: true },
+  { value: 'length', label: N('Longest'), sort: 'length', desc: true },
 ];
 export const SHOWS = [
-  { value: 'all', label: 'All' },
-  { value: 'not-started', label: 'Not started' },
-  { value: 'in-progress', label: 'In progress' },
-  { value: 'finished', label: 'Finished' },
+  { value: 'all', label: N('All') },
+  { value: 'not-started', label: N('Not started') },
+  { value: 'in-progress', label: N('In progress') },
+  { value: 'finished', label: N('Finished') },
 ];
 
 export function itemsPath(libraryId, { page, order, show }) {
@@ -27,9 +30,6 @@ export function itemsPath(libraryId, { page, order, show }) {
   return libraryId === ALL ? `/all?${params}` : `/libraries/${libraryId}/items?${params}`;
 }
 
-const tabClass = ({ isActive }) =>
-  `tab ${isActive ? 'bg-zinc-800 text-sky-400' : 'text-zinc-300 hover:text-white'}`;
-
 function Items({ libraryId }) {
   const [order, setOrder] = useState('title');
   const [show, setShow] = useState('all');
@@ -37,49 +37,57 @@ function Items({ libraryId }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(
-    async (page) => {
-      setBusy(true);
-      try {
-        const r = await api(itemsPath(libraryId, { page, order, show }));
+  // One page of books (page 0 starts the list again).
+  const fetchPage = useCallback(
+    (page) => api(itemsPath(libraryId, { page, order, show }))
+      .then((r) => {
         setData((old) => (page === 0 || !old ? r : { ...r, items: [...old.items, ...r.items] }));
         setError(null);
-      } catch (e) {
-        setError(e.message);
-      } finally {
-        setBusy(false);
-      }
-    },
+      }, (e) => setError(e))
+      .finally(() => setBusy(false)),
     [libraryId, order, show],
   );
 
-  useEffect(() => {
+  // Show more waits for its page. (The first page needs no wait: the button
+  // only shows once there's a list.)
+  const load = (page) => {
+    setBusy(true);
+    return fetchPage(page);
+  };
+
+  // A new sort or choice starts the list again.
+  const [listed, setListed] = useState({ libraryId, order, show });
+  if (listed.libraryId !== libraryId || listed.order !== order || listed.show !== show) {
+    setListed({ libraryId, order, show });
     setData(null);
-    load(0);
-  }, [load]);
+  }
+
+  useEffect(() => {
+    fetchPage(0);
+  }, [fetchPage]);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <select className="field w-auto" aria-label="Sort by" value={order} onChange={(e) => setOrder(e.target.value)}>
+        <select className="field w-auto" aria-label={t('Sort by')} value={order} onChange={(e) => setOrder(e.target.value)}>
           {ORDERS.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
+            <option key={o.value} value={o.value}>{t(o.label)}</option>
           ))}
         </select>
-        <select className="field w-auto" aria-label="Show" value={show} onChange={(e) => setShow(e.target.value)}>
+        <select className="field w-auto" aria-label={t('Show')} value={show} onChange={(e) => setShow(e.target.value)}>
           {SHOWS.map((s) => (
-            <option key={s.value} value={s.value}>{s.label}</option>
+            <option key={s.value} value={s.value}>{t(s.label)}</option>
           ))}
         </select>
-        {data && <span className="text-sm text-zinc-400">{data.total} book{data.total === 1 ? '' : 's'}</span>}
+        {data && <span className="text-sm text-zinc-400">{tp(data.total, '{n} book', '{n} books')}</span>}
       </div>
-      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
-      {!data && !error && <p className="text-sm text-zinc-400">Loading…</p>}
-      {data && data.items.length === 0 && <p className="text-sm text-zinc-400">No books here.</p>}
+      {error && <Problem error={error} />}
+      {!data && !error && <Loading shape="books" />}
+      {data && data.items.length === 0 && <p className="text-sm text-zinc-400">{t('No books here.')}</p>}
       {data && <BookGrid books={data.items} />}
       {data && data.items.length < data.total && (
         <button className="btn-quiet" disabled={busy} onClick={() => load(data.page + 1)}>
-          Show more
+          {t('Show more')}
         </button>
       )}
     </div>
@@ -94,26 +102,27 @@ export default function Library() {
   useEffect(() => {
     api('/libraries')
       .then(setLibs)
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e));
   }, []);
 
-  if (error) return <p role="alert" className="text-sm text-red-400">{error}</p>;
-  if (!libs) return <p className="text-sm text-zinc-400">Loading…</p>;
-  if (libs.length === 0) return <p className="text-sm text-zinc-400">You don't have any libraries yet.</p>;
+  if (error) return <Problem error={error} />;
+  if (!libs) return <Loading shape="books" />;
+  if (libs.length === 0) return <p className="text-sm text-zinc-400">{t("You don't have any libraries yet.")}</p>;
   if (!libraryId || (libraryId !== ALL && !libs.some((l) => l.id === libraryId))) {
     return <Navigate to={`/library/${ALL}`} replace />;
   }
   return (
     <div className="space-y-4">
-      <nav className="flex flex-wrap gap-1" aria-label="Libraries">
-        <NavLink to={`/library/${ALL}`} className={tabClass}>All</NavLink>
+      <h1 className="sr-only">{t('Library')}</h1>
+      <PillTabs label={t('Libraries')}>
+        <PillTab to={`/library/${ALL}`}>{t('All')}</PillTab>
         {libs.map((l) => (
-          <NavLink key={l.id} to={`/library/${l.id}`} className={tabClass}>{l.name}</NavLink>
+          <PillTab key={l.id} to={`/library/${l.id}`}>{l.name}</PillTab>
         ))}
-        <NavLink to="/collections" className={tabClass}>Collections</NavLink>
-      </nav>
+        <PillTab to="/collections">{t('Collections')}</PillTab>
+      </PillTabs>
       {libraryId === ALL && (
-        <p className="text-sm text-zinc-400">One card for each book. The small icons show which kinds the library has.</p>
+        <p className="text-sm text-zinc-400">{t('One card for each book. The small icons show which kinds the library has.')}</p>
       )}
       <Items key={libraryId} libraryId={libraryId} />
     </div>

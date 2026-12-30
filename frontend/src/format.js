@@ -1,12 +1,15 @@
 // Small text helpers shared by the pages.
 
+import { withBase } from './base.js';
+import { N, dateLocale, t, tp } from './i18n.js';
+
 export function formatDuration(seconds) {
   const s = Math.round(seconds || 0);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (h && m) return `${h} h ${m} min`;
-  if (h) return `${h} h`;
-  return `${m} min`;
+  if (h && m) return t('{hours} h {minutes} min', { hours: h, minutes: m });
+  if (h) return t('{hours} h', { hours: h });
+  return t('{minutes} min', { minutes: m });
 }
 
 // 1:05:09 or 5:09, for chapter starts.
@@ -28,11 +31,11 @@ export function progressFraction(progress) {
 export function progressLabel(book) {
   const p = book.progress;
   if (!p) return null;
-  if (p.finished) return 'Finished';
+  if (p.finished) return t('Finished');
   const listened = Math.round((p.fraction || 0) * 100);
   const read = Math.round((p.ebook_fraction || 0) * 100);
-  if (listened >= read && listened > 0) return `${listened}% listened`;
-  if (read > 0) return `${read}% read`;
+  if (listened >= read && listened > 0) return t('{percent}% listened', { percent: listened });
+  if (read > 0) return t('{percent}% read', { percent: read });
   return null;
 }
 
@@ -54,39 +57,43 @@ export function plainText(html) {
 
 export function withWidth(url, width) {
   if (!url) return url;
-  return `${url}${url.includes('?') ? '&' : '?'}width=${width}`;
+  return withBase(`${url}${url.includes('?') ? '&' : '?'}width=${width}`);
 }
 
 // "5 minutes ago" for a time in seconds since 1970.
 export function ago(seconds, now = Date.now() / 1000) {
   const s = Math.max(0, now - seconds);
-  for (const [size, name] of [
-    [86400, 'day'],
-    [3600, 'hour'],
-    [60, 'minute'],
+  for (const [size, words] of [
+    [86400, (n) => tp(n, '{n} day ago', '{n} days ago')],
+    [3600, (n) => tp(n, '{n} hour ago', '{n} hours ago')],
+    [60, (n) => tp(n, '{n} minute ago', '{n} minutes ago')],
   ]) {
     const n = Math.floor(s / size);
-    if (n >= 1 && s >= 120) return `${n} ${name}${n === 1 ? '' : 's'} ago`;
+    if (n >= 1 && s >= 120) return words(n);
   }
-  return 'just now';
+  return t('just now');
 }
 
 // --- the book page's Details list -------------------------------------------
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
-  'October', 'November', 'December'];
+const MONTHS = [N('January'), N('February'), N('March'), N('April'), N('May'), N('June'), N('July'), N('August'),
+  N('September'), N('October'), N('November'), N('December')];
+
+// A date in words: "June 1, 1973", or "June 1973" with no day (as in the phone app).
+const dayDate = (month, day, year) => t('{month} {day}, {year}', { month: t(month), day, year });
+const monthDate = (month, year) => t('{month} {year}', { month: t(month), year });
 
 // 3.5 MB, for a size in bytes (null when not known).
 export function formatSize(bytes) {
   let n = Number(bytes) || 0;
   if (n <= 0) return null;
-  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+  const units = [N('{n} bytes'), N('{n} KB'), N('{n} MB'), N('{n} GB'), N('{n} TB')];
   let i = 0;
   while (n >= 1000 && i < units.length - 1) {
     n /= 1000;
     i += 1;
   }
-  return i === 0 ? `${n} bytes` : `${n >= 100 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
+  return t(units[i], { n: i === 0 ? n : n >= 100 ? Math.round(n) : n.toFixed(1) });
 }
 
 // "June 1, 1973", "June 1973" or "1973", from the book's published date or year.
@@ -94,8 +101,8 @@ export function formatPublished(book) {
   const m = String(book.published_date || '').match(/^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?/);
   if (m) {
     const month = m[2] && MONTHS[Number(m[2]) - 1];
-    if (month && m[3] && Number(m[3])) return `${month} ${Number(m[3])}, ${m[1]}`;
-    return month ? `${month} ${m[1]}` : m[1];
+    if (month && m[3] && Number(m[3])) return dayDate(month, Number(m[3]), m[1]);
+    return month ? monthDate(month, m[1]) : m[1];
   }
   return book.published_year ? String(book.published_year) : null;
 }
@@ -105,11 +112,13 @@ export function formatDay(ms) {
   if (!ms) return null;
   const d = new Date(Number(ms));
   if (Number.isNaN(d.getTime())) return null;
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  return dayDate(MONTHS[d.getMonth()], d.getDate(), d.getFullYear());
 }
 
 // What's known about a book, as [label, words] pairs; nothing is listed
-// empty. `skip` leaves out labels the page already shows elsewhere.
+// empty. `skip` leaves out labels the page already shows elsewhere. The
+// labels stay English here (skip and detailParts go by them): the page shows
+// each one with t(label).
 export function bookDetails(book, skip = []) {
   const list = (items) => (items || []).filter((x) => typeof x === 'string' && x.trim()).join(', ');
   const series = (book.series_list || []).map((s) => (s.sequence ? `${s.name} #${s.sequence}` : s.name));
@@ -117,18 +126,18 @@ export function bookDetails(book, skip = []) {
     ? [(book.ebook.format || '').toUpperCase(), formatSize(book.ebook.size)].filter(Boolean).join(', ')
     : null;
   return [
-    ['Series', list(series)],
-    ['Read by', list(book.narrators)],
-    ['Published', formatPublished(book)],
-    ['Publisher', book.publisher],
-    ['Language', book.language],
-    ['Genres', list(book.genres)],
-    ['Tags', list(book.tags)],
+    [N('Series'), list(series)],
+    [N('Read by'), list(book.narrators)],
+    [N('Published'), formatPublished(book)],
+    [N('Publisher'), book.publisher],
+    [N('Language'), book.language],
+    [N('Genres'), list(book.genres)],
+    [N('Tags'), list(book.tags)],
     ['ISBN', book.isbn],
-    ['Length', book.has_audio && book.duration ? formatDuration(book.duration) : null],
-    ['Size', book.has_audio ? formatSize(book.size) : null],
-    ['Ebook', ebook],
-    ['Added', formatDay(book.added_at)],
+    [N('Length'), book.has_audio && book.duration ? formatDuration(book.duration) : null],
+    [N('Size'), book.has_audio ? formatSize(book.size) : null],
+    [N('Ebook'), ebook],
+    [N('Added'), formatDay(book.added_at)],
   ].filter(([label, words]) => words && !skip.includes(label));
 }
 
@@ -168,4 +177,21 @@ export function currentChapter(book) {
     if (p.current_time >= (c.start || 0)) at = i;
   });
   return at;
+}
+
+// A day the way every one of our apps writes it: "Dec 29, 2026" (DESIGN-RULES A2.4).
+export function shortDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+// "Dec 29, 2026, 1:04 PM"; within the last day, "2 hours ago".
+export function dayAndTime(seconds, now = Date.now() / 1000) {
+  if (!seconds) return '';
+  if (now - seconds < 86400) return ago(seconds, now);
+  return new Date(seconds * 1000).toLocaleString(dateLocale(), {
+    month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
 }

@@ -6,8 +6,12 @@ import { THEMES, bookStyles, layoutAttributes, loadFoliate, pdfPlace, startAt } 
 import { LIMITS, OpenError, openProblem, sizeInWords, watchReaderErrors, withLimit } from '../reader/opening.js';
 import { inApp } from '../inApp.js';
 import { useBars } from '../reader/bars.js';
+import { blockScriptFiles, outsideLink } from '../reader/safety.js';
 import LooksButton, { FullScreenHelp, Tint } from '../components/LooksPanel.jsx';
-import { FullScreenIcon } from '../components/icons.jsx';
+import { ReaderBookmarks } from '../components/Bookmarks.jsx';
+import { FullScreenIcon, LeftIcon, RightIcon } from '../components/icons.jsx';
+import { withBase } from '../base.js';
+import { t } from '../i18n.js';
 
 const SAVE_AFTER_MS = 2000;
 // How far a finger must move sideways (in CSS pixels) for a swipe to turn the page.
@@ -39,7 +43,7 @@ export function watchTaps(doc, onTap) {
 
 function flatToc(items, depth = 0, out = []) {
   for (const item of items || []) {
-    if (item.href) out.push({ label: `${' '.repeat(depth)}${(item.label || '').trim() || 'Untitled'}`, href: item.href });
+    if (item.href) out.push({ label: `${' '.repeat(depth)}${(item.label || '').trim() || t('Untitled')}`, href: item.href });
     flatToc(item.subitems, depth + 1, out);
   }
   return out;
@@ -56,6 +60,8 @@ export default function Reader() {
   const [book, setBook] = useState(null);
   const [fraction, setFraction] = useState(0);
   const [chapter, setChapter] = useState('');
+  // Where the reader is, for "Bookmark this page".
+  const [place, setPlace] = useState(null);
   const [toc, setToc] = useState([]);
   const [fixed, setFixed] = useState(false);
   const [rtl, setRtl] = useState(false);
@@ -67,7 +73,7 @@ export default function Reader() {
   }, [toggle]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(null);
-  const [stage, setStage] = useState('Opening the book…');
+  const [stage, setStage] = useState(() => t('Opening the book…'));
   const [note, setNote] = useState(null);
 
   const flush = useCallback(() => {
@@ -103,40 +109,48 @@ export default function Reader() {
         const [item, place] = await withLimit(
           Promise.all([api(`/items/${id}`), api(`/items/${id}/reading`)]),
           LIMITS.details,
-          'Bookend didn’t answer in time. Please try again.',
+          t('Bookend didn’t answer in time. Please try again.'),
         );
         if (!live) return;
         setBook(item);
-        if (!item.ebook || !item.ebook.readable) throw new Error('This book has no ebook Bookend can open.');
+        if (!item.ebook || !item.ebook.readable) throw new Error(t('This book has no ebook Bookend can open.'));
         try {
-          await step('Loading the reader…', loadFoliate(), LIMITS.reader, 'the reader took too long to load');
+          await step(t('Loading the reader…'), loadFoliate(), LIMITS.reader, t('the reader took too long to load'));
         } catch (e) {
-          throw new Error(e instanceof OpenError ? 'The reader took too long to load. Please try again.' : 'The ebook reader isn’t on this server yet.', { cause: e });
+          throw new Error(e instanceof OpenError ? t('The reader took too long to load. Please try again.') : t('The ebook reader isn’t on this server yet.'), { cause: e });
         }
         const size = sizeInWords(item.ebook.size);
         const file = await step(
-          `Getting the book${size ? ` (${size})` : ''}…`,
+          size ? t('Getting the book ({size})…', { size }) : t('Getting the book…'),
           (async () => {
-            const res = await fetch(`/api/items/${id}/ebook`, { credentials: 'same-origin' });
-            if (!res.ok) throw new Error(`Couldn’t get the book’s file (${res.status}).`);
+            const res = await fetch(withBase(`/api/items/${id}/ebook`), { credentials: 'same-origin' });
+            if (!res.ok) throw new Error(t('Couldn’t get the book’s file ({status}).', { status: res.status }));
             return new File([await res.blob()], `book.${item.ebook.format || 'epub'}`);
           })(),
           LIMITS.file,
-          'Getting the book took too long. Check your connection and try again.',
+          t('Getting the book took too long. Check your connection and try again.'),
         );
         if (!live) return;
         view = document.createElement('foliate-view');
         view.className = 'block h-full w-full';
         // Each page of the book as it loads: a tap in the middle shows or hides the bars.
         view.addEventListener('load', (e) => e.detail && e.detail.doc && watchTaps(e.detail.doc, () => toggleRef.current()));
+        // A link to another site: on its own, http(s) only, with no way back to this page.
+        view.addEventListener('external-link', (e) => {
+          e.preventDefault();
+          const url = outsideLink(e.detail && e.detail.href_);
+          if (url) window.open(url, '_blank', 'noopener,noreferrer');
+        });
         box.current.append(view);
         viewRef.current = view;
         try {
-          await step('Opening the book…', view.open(file), LIMITS.open, 'reading the file took too long');
+          await step(t('Opening the book…'), view.open(file), LIMITS.open, t('reading the file took too long'));
         } catch (e) {
-          throw new Error(openProblem('reading the file', e), { cause: e });
+          throw new Error(openProblem(t('reading the file'), e), { cause: e });
         }
         if (!live) return;
+        // None of the book's own scripts, before its first page loads (reader/safety.js).
+        if (view.book && view.book.transformTarget) blockScriptFiles(view.book.transformTarget);
         const isFixed = Boolean(view.isFixedLayout);
         setFixed(isFixed);
         setRtl(Boolean(view.book && view.book.dir === 'rtl'));
@@ -146,6 +160,7 @@ export default function Reader() {
           view.renderer.addEventListener('relocate', (e) => {
             const p = pdfPlace(e.detail.index, pages);
             setFraction(p.fraction);
+            setPlace({ ...p, label: t('Page {n}', { n: p.location }) });
             remember(p);
           });
         } else {
@@ -153,6 +168,7 @@ export default function Reader() {
             const d = e.detail || {};
             setFraction(d.fraction || 0);
             setChapter((d.tocItem && d.tocItem.label) || '');
+            if (d.cfi) setPlace({ location: d.cfi, fraction: d.fraction || 0, label: ((d.tocItem && d.tocItem.label) || '').trim() });
             remember({ location: d.cfi, fraction: d.fraction });
           });
         }
@@ -160,7 +176,7 @@ export default function Reader() {
         let lost = false;
         if (lastLocation !== null) {
           try {
-            await step('Finding your place…', view.init({ lastLocation }), LIMITS.place, 'finding the place took too long');
+            await step(t('Finding your place…'), view.init({ lastLocation }), LIMITS.place, t('finding the place took too long'));
           } catch {
             // A place saved by another reader may not be found here: start at the beginning instead.
             lost = true;
@@ -168,13 +184,13 @@ export default function Reader() {
         }
         if (lastLocation === null || lost) {
           try {
-            await step('Opening the book…', view.init({ showTextStart: true }), LIMITS.start, 'showing the first page took too long');
+            await step(t('Opening the book…'), view.init({ showTextStart: true }), LIMITS.start, t('showing the first page took too long'));
           } catch (e) {
-            throw new Error(openProblem('showing the first page', e), { cause: e });
+            throw new Error(openProblem(t('showing the first page'), e), { cause: e });
           }
         }
         if (!live) return;
-        if (lost) setNote('Couldn’t find your place, so the book opened at the start.');
+        if (lost) setNote(t('Couldn’t find your place, so the book opened at the start.'));
         setReady(true);
       } catch (e) {
         if (live) setError(e.message);
@@ -241,26 +257,36 @@ export default function Reader() {
   };
   // The page buttons under the book: left and right as on screen, named for
   // where they go (a right-to-left book goes forward to the left).
-  const leftName = rtl ? 'Next page' : 'Previous page';
-  const rightName = rtl ? 'Previous page' : 'Next page';
+  const leftName = rtl ? t('Next page') : t('Previous page');
+  const rightName = rtl ? t('Previous page') : t('Next page');
 
   const full = () => setBars(false);
+  // A bookmark: a page number in a PDF or comic book, a CFI in an EPUB.
+  const jumpTo = (b) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const target = startAt(b, fixed);
+    if (target !== null) view.goTo(target);
+  };
   return (
     <div className="space-y-2">
+      {/* The book's name is the page's heading (and the tab's title), for screen readers. */}
+      <h1 className="sr-only">{book ? book.title : t('Book')}</h1>
       {bars && (
         <div className="flex items-center gap-x-1 text-sm">
           {/* In the phone apps, the app's own bar has Back and the title. */}
           {!inApp() && (
-            <Link to={`/book/${id}`} className="mr-2 min-w-0 truncate text-sky-400 hover:underline">← {book ? book.title : 'Book'}</Link>
+            <Link to={`/book/${id}`} className="mr-2 min-w-0 truncate text-sky-400 hover:underline">← {book ? book.title : t('Book')}</Link>
           )}
           {chapter && <span className="hidden min-w-0 truncate text-zinc-400 sm:block">{chapter}</span>}
           {ready && <span className="ml-auto mr-1 shrink-0 text-zinc-400" aria-live="polite">{Math.round(fraction * 100)}%</span>}
           {ready && (
-            <button type="button" aria-label="Full screen" title="Full screen" onClick={full}
+            <button type="button" aria-label={t('Full screen')} title={t('Full screen')} onClick={full}
               className="inline-flex h-11 min-w-11 items-center justify-center rounded-md text-zinc-200 hover:bg-zinc-800">
               <FullScreenIcon size={22} />
             </button>
           )}
+          {ready && <ReaderBookmarks key={id} itemId={id} place={place} onJump={jumpTo} />}
           <span className={ready ? '' : 'ml-auto'}>
             <LooksButton looks={looks} kind={fixed ? 'fixed' : 'book'} onFullScreen={ready ? full : undefined} />
           </span>
@@ -269,7 +295,7 @@ export default function Reader() {
       {error && (
         <div role="alert" className="space-y-2 text-sm text-red-400">
           <p>{error}</p>
-          <button type="button" className="btn" onClick={() => window.location.reload()}>Try again</button>
+          <button type="button" className="btn" onClick={() => window.location.reload()}>{t('Try again')}</button>
         </div>
       )}
       {!ready && !error && <p className="text-sm text-zinc-400" aria-live="polite">{stage}</p>}
@@ -294,26 +320,26 @@ export default function Reader() {
         <div className="reader-bar flex items-center gap-2">
           {paged && (
             <button type="button" className="btn-quiet min-w-11 shrink-0 text-xl" aria-label={leftName} onClick={() => turn('left')}>
-              <span aria-hidden="true">‹</span>
+              <LeftIcon size={24} />
             </button>
           )}
           {/* On a computer, a bar to jump anywhere; on phones the page buttons take its place. */}
           {!inApp() && (
-            <input type="range" className="hidden h-11 min-w-32 flex-1 accent-sky-500 md:block" aria-label="Place in the book" min={0}
+            <input type="range" className="hidden h-11 min-w-32 flex-1 accent-sky-500 md:block" aria-label={t('Place in the book')} min={0}
               max={1} step={0.001} value={fraction} onChange={(e) => viewRef.current.goToFraction(Number(e.target.value))} />
           )}
           {toc.length > 0 ? (
-            <select className="field min-w-0 flex-1 md:w-auto md:max-w-[40%] md:flex-none" aria-label="Chapters" value=""
+            <select className="field min-w-0 flex-1 md:w-auto md:max-w-[40%] md:flex-none" aria-label={t('Chapters')} value=""
               onChange={(e) => e.target.value && viewRef.current.goTo(e.target.value)}>
-              <option value="">Chapters…</option>
-              {toc.map((t, i) => <option key={`${t.href}-${i}`} value={t.href}>{t.label}</option>)}
+              <option value="">{t('Chapters…')}</option>
+              {toc.map((entry, i) => <option key={`${entry.href}-${i}`} value={entry.href}>{entry.label}</option>)}
             </select>
           ) : (
             <span className="flex-1" />
           )}
           {paged && (
             <button type="button" className="btn-quiet min-w-11 shrink-0 text-xl" aria-label={rightName} onClick={() => turn('right')}>
-              <span aria-hidden="true">›</span>
+              <RightIcon size={24} />
             </button>
           )}
         </div>
