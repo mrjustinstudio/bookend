@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.168",
     "uvicorn[standard]>=0.56",  # 0.35+ reads address ranges in forwarded_allow_ips
-    "sqlalchemy>=2.1",
+    "sqlalchemy>=2.1.10",
     "pydantic>=2.14",
     "pydantic-settings>=2.16",
     "httpx>=0.29",
