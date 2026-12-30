@@ -6,7 +6,7 @@ What changes in each version of Bookend's server and website. The format follows
 
 ## [Unreleased]
 
-## [0.9.1] - Unreleased
+## [0.9.1] - 2026-12-30
 
 **Who is affected:** anyone running 0.9.0. Anyone who could reach Bookend, signed in or not, could
 send it a request big enough to use up the server's memory and stop it. 0.9.1 turns such requests
